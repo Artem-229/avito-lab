@@ -18,7 +18,7 @@ import (
 func (t *TripsRepository) UpdateLastPosition(ctx context.Context, tripID uuid.UUID, recordedAt time.Time) error {
 	query, args, err := psql.Update("trips").
 		Set("last_position_at", sq.Expr("GREATEST(last_position_at, ?)", recordedAt)).
-		Where(sq.Eq{"id": tripID, "status": domain.StatusActive}).
+		Where(sq.Eq{"id": tripID, statusColumn: domain.StatusActive}).
 		ToSql()
 	if err != nil {
 		return fmt.Errorf("build last position update: %w", err)

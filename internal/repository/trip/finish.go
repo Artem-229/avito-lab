@@ -18,10 +18,10 @@ import (
 func (t *TripsRepository) FinishTrip(ctx context.Context, tripID uuid.UUID, finishedAt time.Time) (*domain.Trip, error) {
 	query, args, err := psql.
 		Update("trips").
-		Set("status", domain.StatusCompleted).
+		Set(statusColumn, domain.StatusCompleted).
 		Set("finished_at", finishedAt).
 		Set("updated_at", finishedAt).
-		Where(sq.Eq{"id": tripID, "status": domain.StatusActive}).
+		Where(sq.Eq{"id": tripID, statusColumn: domain.StatusActive}).
 		Suffix("RETURNING " + strings.Join(tripColumns, ", ")).
 		ToSql()
 	if err != nil {
