@@ -30,13 +30,23 @@ func TestValidate(t *testing.T) {
 		{"completed without finish", "finished_at", func(v *trip.Trip) { v.Status = trip.StatusCompleted }},
 		{"unknown status", "status", func(v *trip.Trip) { v.Status = "unknown" }},
 		{"boundaries", "", func(v *trip.Trip) {
-			v.Start = trip.Point{Latitude: -90, Longitude: -180}
-			v.End = trip.Point{Latitude: 90, Longitude: 180}
+			v.Start = trip.Point{
+				Latitude:  -90,
+				Longitude: -180,
+			}
+			v.End = trip.Point{
+				Latitude:  90,
+				Longitude: 180,
+			}
 		}},
 		{"completed", "", func(v *trip.Trip) { now := time.Now(); v.Status = trip.StatusCompleted; v.FinishedAt = &now }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model := trip.Trip{UserID: uuid.New(), DriverID: uuid.New(), Status: trip.StatusActive}
+			model := trip.Trip{
+				UserID:   uuid.New(),
+				DriverID: uuid.New(),
+				Status:   trip.StatusActive,
+			}
 			tc.edit(&model)
 			err := model.Validate()
 			if tc.field == "" {

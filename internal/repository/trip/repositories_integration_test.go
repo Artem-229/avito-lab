@@ -79,9 +79,18 @@ func testPool(t *testing.T) *pgxpool.Pool {
 
 func validTrip(id, driverID uuid.UUID) *domain.Trip {
 	return &domain.Trip{
-		ID: id, UserID: uuid.New(), DriverID: driverID,
-		Start: domain.Point{Latitude: 59.9, Longitude: 30.3},
-		End:   domain.Point{Latitude: 59.8, Longitude: 30.2}, Price: 1450,
+		ID:       id,
+		UserID:   uuid.New(),
+		DriverID: driverID,
+		Start: domain.Point{
+			Latitude:  59.9,
+			Longitude: 30.3,
+		},
+		End: domain.Point{
+			Latitude:  59.8,
+			Longitude: 30.2,
+		},
+		Price: 1450,
 	}
 }
 

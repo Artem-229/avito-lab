@@ -27,8 +27,7 @@ func NewIdempotencyRepository(pool *pgxpool.Pool) *IdempotencyRepository {
 func (r *IdempotencyRepository) Reserve(ctx context.Context, key uuid.UUID, requestHash string, ttl time.Duration) (bool, error) {
 	query, args, err := psql.
 		Delete("idempotency_keys").
-		Where(sq.Eq{"key": key}).
-		Where(sq.Lt{"created_at": time.Now().Add(-ttl)}).
+		Where("key = ? AND created_at < ?", key, time.Now().Add(-ttl)).
 		ToSql()
 	if err != nil {
 		return false, fmt.Errorf("build delete expired idempotency key: %w", err)
@@ -81,7 +80,7 @@ func (r *IdempotencyRepository) SetTrip(ctx context.Context, key, tripID uuid.UU
 	query, args, err := psql.
 		Update("idempotency_keys").
 		Set("trip_id", tripID).
-		Where(sq.Eq{"key": key}).
+		Where("key = ?", key).
 		ToSql()
 	if err != nil {
 		return fmt.Errorf("build update idempotency key: %w", err)

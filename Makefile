@@ -3,10 +3,12 @@ export
 
 OPENAPI_SPEC  := contracts/openapi/trip-service.openapi.yaml
 GEN_DIR       := internal/generated
-OPERATION_IDS := createTrip,getTrip,finishTrip,health,ready
+OPERATION_IDS := createTrip,getTrip,finishTrip,health,ready,createTripPosition,listTripPositions
 GOOSE         := go tool goose -dir migrations
 IMAGE         := trip-service:local
+GOLANGCI_LINT ?= $(or $(wildcard bin/golangci-lint.exe bin/golangci-lint),golangci-lint)
 DOCKER_DB_URL := $(subst 127.0.0.1,host.docker.internal,$(subst localhost,host.docker.internal,$(DATABASE_URL)))
+DOCKER_PUSH_URL := $(subst 127.0.0.1,host.docker.internal,$(subst localhost,host.docker.internal,$(PUSH_HTTP_URL)))
 
 .PHONY: generate run build test test-integration migrate migrate-up migrate-down migrate-create docker-build docker-run lint
 
@@ -21,7 +23,7 @@ generate:
 	go generate ./internal/...
 
 lint:
-	golangci-lint run
+	"$(GOLANGCI_LINT)" run
 
 run:
 	go run ./cmd/service
@@ -56,6 +58,7 @@ docker-build:
 docker-run:
 	docker run --rm --env-file .env \
 		-e DATABASE_URL="$(DOCKER_DB_URL)" \
+		-e PUSH_HTTP_URL="$(DOCKER_PUSH_URL)" \
 		-e HTTP_ADDR=:8080 \
 		--add-host=host.docker.internal:host-gateway \
 		-p 8080:8080 \

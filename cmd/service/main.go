@@ -10,11 +10,12 @@ import (
 
 	"github.com/Artem-229/avito-lab/internal/config"
 	"github.com/Artem-229/avito-lab/internal/container"
+	"github.com/Artem-229/avito-lab/internal/infra/telemetry"
 )
 
 func main() {
 	if err := run(); err != nil {
-		slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "trip-service").Error("service stopped with error", "err", err)
+		telemetry.NewLogger(slog.LevelError).Error("service stopped with error", "err", err)
 		os.Exit(1)
 	}
 }

@@ -17,24 +17,30 @@ import (
 	"github.com/Artem-229/avito-lab/internal/http/middleware"
 )
 
+const (
+	tripPath  = "/trips/123"
+	tripRoute = "/trips/{id}"
+)
+
 func TestRequestLifecycle(t *testing.T) {
 	for _, tc := range []struct {
-		name               string
-		code               int
-		panicValue         bool
-		path, route, level string
+		name        string
+		code        int
+		panicValue  bool
+		path, route string
+		level       slog.Level
 	}{
-		{"success", 201, false, "/trips/123", "/trips/{id}", "INFO"},
-		{"client error", 409, false, "/trips/123", "/trips/{id}", "INFO"},
-		{"server error", 503, false, "/trips/123", "/trips/{id}", "ERROR"},
-		{"panic", 500, true, "/trips/123", "/trips/{id}", "ERROR"},
-		{"not found", 404, false, "/missing/123", "", "INFO"},
+		{"success", 201, false, tripPath, tripRoute, slog.LevelInfo},
+		{"client error", 409, false, tripPath, tripRoute, slog.LevelInfo},
+		{"server error", 503, false, tripPath, tripRoute, slog.LevelError},
+		{"panic", 500, true, tripPath, tripRoute, slog.LevelError},
+		{"not found", 404, false, "/missing/123", "", slog.LevelInfo},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var output bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&output, nil))
 			router := chi.NewRouter()
-			router.Get("/trips/{id}", func(w http.ResponseWriter, _ *http.Request) {
+			router.Get(tripRoute, func(w http.ResponseWriter, _ *http.Request) {
 				if tc.panicValue {
 					panic("private panic detail")
 				}
@@ -89,7 +95,7 @@ func TestRequestLifecycle(t *testing.T) {
 					continue
 				}
 				accessLogs++
-				if entry["status"] != float64(tc.code) || entry["route"] != tc.route || entry["level"] != tc.level {
+				if entry["status"] != float64(tc.code) || entry["route"] != tc.route || entry["level"] != tc.level.String() {
 					t.Fatalf("access log=%v", entry)
 				}
 				if entry["trace_id"] != "4bf92f3577b34da6a3ce929d0e0e4736" {

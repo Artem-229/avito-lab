@@ -14,7 +14,9 @@ func TestLogCorrelation(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(logHandler{slog.NewJSONHandler(&output, nil)}).With("service", "trip-service")
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
-		TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}, TraceFlags: trace.FlagsSampled,
+		TraceID:    trace.TraceID{1},
+		SpanID:     trace.SpanID{2},
+		TraceFlags: trace.FlagsSampled,
 	})
 	logger.InfoContext(trace.ContextWithSpanContext(context.Background(), sc), "trip created")
 	var entry map[string]any

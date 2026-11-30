@@ -35,7 +35,12 @@ func TestReserveAndGet(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, err := triprepo.NewTripsRepository(pool).CreateTrip(ctx, &domain.Trip{ID: id, UserID: uuid.New(), DriverID: uuid.New(), Price: 100}); err != nil {
+	if _, err := triprepo.NewTripsRepository(pool).CreateTrip(ctx, &domain.Trip{
+		ID:       id,
+		UserID:   uuid.New(),
+		DriverID: uuid.New(),
+		Price:    100,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	repo := idempotency.NewIdempotencyRepository(pool)

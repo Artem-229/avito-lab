@@ -24,7 +24,7 @@ type Providers struct {
 func New(ctx context.Context) (*Providers, error) {
 	res, err := resource.New(ctx, resource.WithAttributes(
 		attribute.String("service.name", "trip-service"),
-		attribute.String("service.version", "homework-02"),
+		attribute.String("service.version", "homework-03"),
 		attribute.String("service.namespace", "tripgo"),
 		attribute.String("deployment.environment", "local"),
 	), resource.WithFromEnv())

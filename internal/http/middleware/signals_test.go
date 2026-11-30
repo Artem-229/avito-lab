@@ -32,7 +32,7 @@ func TestHTTPSpansAndMetrics(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			chain, err := middleware.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), traces.Tracer("test"), meters.Meter("test"), func(*http.Request) string { return "/trips/{id}" })
+			chain, err := middleware.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), traces.Tracer("test"), meters.Meter("test"), func(*http.Request) string { return tripRoute })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -43,9 +43,9 @@ func TestHTTPSpansAndMetrics(t *testing.T) {
 				w.WriteHeader(status)
 			}))
 			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/trips/123", nil))
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tripPath, nil))
 			spans := recorder.Ended()
-			if response.Code != status || len(spans) != 1 || spans[0].Name() != "GET /trips/{id}" {
+			if response.Code != status || len(spans) != 1 || spans[0].Name() != http.MethodGet+" "+tripRoute {
 				t.Fatalf("status=%d spans=%v", response.Code, spans)
 			}
 			attrs := attribute.NewSet(spans[0].Attributes()...)
@@ -72,7 +72,7 @@ func TestHTTPSpansAndMetrics(t *testing.T) {
 							t.Fatalf("HTTP duration=%+v", measurement)
 						}
 						point := histogram.DataPoints[0]
-						if got, _ := point.Attributes.Value("http.route"); got.AsString() != "/trips/{id}" {
+						if got, _ := point.Attributes.Value("http.route"); got.AsString() != tripRoute {
 							t.Fatalf("route=%v", got)
 						}
 						if got, _ := point.Attributes.Value("http.response.status_code"); got.AsInt64() != int64(status) {

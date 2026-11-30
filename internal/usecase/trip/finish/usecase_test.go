@@ -21,9 +21,16 @@ func TestFinishTrip(t *testing.T) {
 			repo := NewMocktripsRepository(ctrl)
 			history := NewMocktripsHistoryRepository(ctrl)
 			tx := NewMocktxManager(ctrl)
-			uc := finish.New(&finish.Deps{Trips: repo, TripsHistory: history, TxManager: tx})
+			uc := finish.New(&finish.Deps{
+				Trips:        repo,
+				TripsHistory: history,
+				TxManager:    tx,
+			})
 			ctx := context.Background()
-			trip := &domain.Trip{ID: uuid.New(), Status: domain.StatusActive}
+			trip := &domain.Trip{
+				ID:     uuid.New(),
+				Status: domain.StatusActive,
+			}
 			var wantErr error
 			if name == "transaction failure" {
 				wantErr = dbErr

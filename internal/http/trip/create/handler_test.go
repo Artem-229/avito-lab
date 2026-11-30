@@ -29,10 +29,31 @@ func TestCreateTripHandler(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "created", body: validBody, wantStatus: http.StatusCreated},
-		{name: "driver busy", body: validBody, usecaseErr: domain.ErrDriverBusy, wantStatus: http.StatusConflict, wantCode: "driver_busy"},
-		{name: "invalid JSON", body: `{"user_id":`, wantStatus: http.StatusBadRequest, wantCode: "invalid_request"},
-		{name: "internal error", body: validBody, usecaseErr: dbErr, wantStatus: http.StatusInternalServerError, wantCode: "internal_error"},
+		{
+			name:       "created",
+			body:       validBody,
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:       "driver busy",
+			body:       validBody,
+			usecaseErr: domain.ErrDriverBusy,
+			wantStatus: http.StatusConflict,
+			wantCode:   "driver_busy",
+		},
+		{
+			name:       "invalid JSON",
+			body:       `{"user_id":`,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "invalid_request",
+		},
+		{
+			name:       "internal error",
+			body:       validBody,
+			usecaseErr: dbErr,
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "internal_error",
+		},
 	}
 
 	for _, tt := range tests {
@@ -53,7 +74,11 @@ func TestCreateTripHandler(t *testing.T) {
 						if tt.usecaseErr != nil {
 							return nil, false, tt.usecaseErr
 						}
-						return &domain.Trip{ID: tripID, UserID: userID, DriverID: driverID}, true, nil
+						return &domain.Trip{
+							ID:       tripID,
+							UserID:   userID,
+							DriverID: driverID,
+						}, true, nil
 					},
 				)
 			}

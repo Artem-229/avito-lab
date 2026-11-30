@@ -28,7 +28,11 @@ func TestCreateTrip(t *testing.T) {
 			tx := NewMocktxManager(ctrl)
 			ctx := context.Background()
 			tx.EXPECT().Do(ctx, gomock.Any()).DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) })
-			trip := &domain.Trip{UserID: uuid.New(), DriverID: uuid.New(), Price: 100}
+			trip := &domain.Trip{
+				UserID:   uuid.New(),
+				DriverID: uuid.New(),
+				Price:    100,
+			}
 			var key *uuid.UUID
 			var wantErr error
 			wantCreated := true
@@ -94,7 +98,13 @@ func TestCreateTrip(t *testing.T) {
 					}
 				}
 			}
-			uc := create.New(&create.Deps{Trips: repo, TripsHistory: history, Idempotency: idempotency, TxManager: tx, IdempotencyTTL: time.Hour})
+			uc := create.New(&create.Deps{
+				Trips:          repo,
+				TripsHistory:   history,
+				Idempotency:    idempotency,
+				TxManager:      tx,
+				IdempotencyTTL: time.Hour,
+			})
 			got, created, err := uc.CreateTrip(ctx, trip, key)
 			if !errors.Is(err, wantErr) {
 				t.Fatalf("error = %v, want %v", err, wantErr)

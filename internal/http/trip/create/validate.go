@@ -10,9 +10,17 @@ import (
 
 func validateTripData(req api.TripData) error {
 	trip := domain.Trip{
-		UserID: req.UserId, DriverID: req.DriverId, Price: req.Price,
-		Start: domain.Point{Latitude: req.StartPoint.Latitude, Longitude: req.StartPoint.Longitude},
-		End:   domain.Point{Latitude: req.EndPoint.Latitude, Longitude: req.EndPoint.Longitude},
+		UserID:   req.UserId,
+		DriverID: req.DriverId,
+		Price:    req.Price,
+		Start: domain.Point{
+			Latitude:  req.StartPoint.Latitude,
+			Longitude: req.StartPoint.Longitude,
+		},
+		End: domain.Point{
+			Latitude:  req.EndPoint.Latitude,
+			Longitude: req.EndPoint.Longitude,
+		},
 	}
 	if err := trip.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", domainerror.ErrInvalidRequest, err)

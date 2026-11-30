@@ -48,7 +48,12 @@ func TestTransactionCommitAndRollback(t *testing.T) {
 			history := triphistory.NewTripsHistoryRepository(pool)
 			forced := errors.New("failure after both inserts")
 			err = transaction.NewTxManager(pool, 5*time.Second).Do(ctx, func(txCtx context.Context) error {
-				if _, err := trips.CreateTrip(txCtx, &domain.Trip{ID: id, UserID: uuid.New(), DriverID: uuid.New(), Price: 100}); err != nil {
+				if _, err := trips.CreateTrip(txCtx, &domain.Trip{
+					ID:       id,
+					UserID:   uuid.New(),
+					DriverID: uuid.New(),
+					Price:    100,
+				}); err != nil {
 					return err
 				}
 				if err := history.CreateRecord(txCtx, id, nil, domain.StatusActive, "new trip"); err != nil {

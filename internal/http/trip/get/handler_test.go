@@ -23,8 +23,17 @@ func TestGetTripHandler(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "success", trip: &domain.Trip{ID: tripID}, wantStatus: http.StatusOK},
-		{name: "not found", usecaseErr: domain.ErrTripNotFound, wantStatus: http.StatusNotFound, wantCode: "trip_not_found"},
+		{
+			name:       "success",
+			trip:       &domain.Trip{ID: tripID},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "not found",
+			usecaseErr: domain.ErrTripNotFound,
+			wantStatus: http.StatusNotFound,
+			wantCode:   "trip_not_found",
+		},
 	}
 
 	for _, tt := range tests {

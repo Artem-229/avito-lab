@@ -10,16 +10,21 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/Artem-229/avito-lab/internal/config"
+	"github.com/Artem-229/avito-lab/internal/gateway/push"
 	"github.com/Artem-229/avito-lab/internal/http/rest"
 	"github.com/Artem-229/avito-lab/internal/infra/telemetry"
+	positionworker "github.com/Artem-229/avito-lab/internal/worker/positions"
 )
 
 type App struct {
-	logger          *slog.Logger
-	repos           *Repositories
-	server          *rest.Server
-	telemetry       *telemetry.Providers
-	shutdownTimeout time.Duration
+	logger           *slog.Logger
+	repos            *Repositories
+	server           *rest.Server
+	telemetry        *telemetry.Providers
+	shutdownTimeout  time.Duration
+	positionPool     *positionworker.Pool
+	positionInterval time.Duration
+	push             *push.Client
 }
 
 func New(ctx context.Context, cfg *config.Configuration) (*App, error) {
@@ -78,7 +83,30 @@ func New(ctx context.Context, cfg *config.Configuration) (*App, error) {
 		repos.Close()
 		return nil, err
 	}
-	usecases := NewUsecases(repos, cfg, logger, created, completed)
+	saved, err := meter.Int64Counter("tripgo.positions.saved")
+	if err != nil {
+		repos.Close()
+		return nil, err
+	}
+	pushClient, err := push.New(cfg.Push.HTTPURL, cfg.Push.RequestTimeout, providers.Tracer.Tracer("trip-service/push"))
+	if err != nil {
+		repos.Close()
+		return nil, err
+	}
+	positionPool, err := positionworker.New(positionworker.Config{
+		StaleAfter:    cfg.Positions.StaleAfter,
+		ScanTimeout:   cfg.Postgres.QueryTimeout,
+		PushTimeout:   cfg.Push.RequestTimeout,
+		Workers:       cfg.Positions.Workers,
+		QueueSize:     cfg.Positions.QueueSize,
+		ScanBatchSize: cfg.Positions.ScanBatchSize,
+	}, repos.Trips, pushClient, logger, providers.Tracer.Tracer("trip-service/positions"), meter)
+	if err != nil {
+		pushClient.Close()
+		repos.Close()
+		return nil, err
+	}
+	usecases := NewUsecases(repos, cfg, logger, created, completed, saved, positionPool)
 
 	server, err := rest.NewServer(
 		rest.Config{
@@ -94,20 +122,27 @@ func New(ctx context.Context, cfg *config.Configuration) (*App, error) {
 	)
 	if err != nil {
 		repos.Close()
+		pushClient.Close()
 		return nil, fmt.Errorf("create http server: %w", err)
 	}
 
 	ready = true
 	return &App{
-		logger:    logger,
-		telemetry: providers, shutdownTimeout: cfg.HTTP.ShutdownTimeout,
-		repos:  repos,
-		server: server,
+		logger:           logger,
+		telemetry:        providers,
+		shutdownTimeout:  cfg.HTTP.ShutdownTimeout,
+		repos:            repos,
+		server:           server,
+		positionPool:     positionPool,
+		positionInterval: cfg.Positions.CheckInterval,
+		push:             pushClient,
 	}, nil
 }
 
 func (a *App) Run(ctx context.Context) error {
 	a.logger.InfoContext(ctx, "container started")
+	ticks := time.NewTicker(a.positionInterval)
+	stopPool := a.positionPool.Start(context.WithoutCancel(ctx), ticks.C)
 	serverErrors := make(chan error, 1)
 	go func() { serverErrors <- a.server.Run(ctx) }()
 	var runErr error
@@ -118,6 +153,9 @@ func (a *App) Run(ctx context.Context) error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.shutdownTimeout)
 	defer cancel()
 	serverErr := a.server.Shutdown(shutdownCtx)
+	ticks.Stop()
+	poolErr := stopPool(shutdownCtx)
+	a.push.Close()
 	telemetryErr := a.telemetry.Shutdown(shutdownCtx)
 	closed := make(chan struct{})
 	go func() { a.repos.Close(); close(closed) }()
@@ -125,8 +163,8 @@ func (a *App) Run(ctx context.Context) error {
 	case <-closed:
 	case <-shutdownCtx.Done():
 		a.logger.ErrorContext(shutdownCtx, "shutdown timeout exceeded", "err", shutdownCtx.Err())
-		return errors.Join(runErr, serverErr, telemetryErr, shutdownCtx.Err())
+		return errors.Join(runErr, serverErr, poolErr, telemetryErr, shutdownCtx.Err())
 	}
 	a.logger.InfoContext(shutdownCtx, "container stopped")
-	return errors.Join(runErr, serverErr, telemetryErr)
+	return errors.Join(runErr, serverErr, poolErr, telemetryErr)
 }

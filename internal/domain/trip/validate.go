@@ -38,12 +38,19 @@ func (t *Trip) Validate() error {
 		name  string
 		value Point
 	}{{"start_point", t.Start}, {"end_point", t.End}} {
-		if math.IsNaN(point.value.Latitude) || math.IsInf(point.value.Latitude, 0) || point.value.Latitude < -90 || point.value.Latitude > 90 {
-			return &ValidationError{point.name + ".latitude", "must be in [-90, 90]"}
+		if err := point.value.validate(point.name); err != nil {
+			return err
 		}
-		if math.IsNaN(point.value.Longitude) || math.IsInf(point.value.Longitude, 0) || point.value.Longitude < -180 || point.value.Longitude > 180 {
-			return &ValidationError{point.name + ".longitude", "must be in [-180, 180]"}
-		}
+	}
+	return nil
+}
+
+func (p Point) validate(field string) error {
+	if math.IsNaN(p.Latitude) || p.Latitude < -90 || p.Latitude > 90 {
+		return &ValidationError{field + ".latitude", "must be in [-90, 90]"}
+	}
+	if math.IsNaN(p.Longitude) || p.Longitude < -180 || p.Longitude > 180 {
+		return &ValidationError{field + ".longitude", "must be in [-180, 180]"}
 	}
 	return nil
 }

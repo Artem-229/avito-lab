@@ -19,7 +19,10 @@ func TestWriteError(t *testing.T) {
 		status int
 		code   string
 	}{
-		{&domain.ValidationError{Field: "price", Message: "must be >= 0"}, 400, "invalid_request"},
+		{&domain.ValidationError{
+			Field:   "price",
+			Message: "must be >= 0",
+		}, 400, "invalid_request"},
 		{domain.ErrTripNotFound, 404, "trip_not_found"},
 		{domain.ErrTripCompleted, 409, "trip_completed"},
 		{domain.ErrDriverBusy, 409, "driver_busy"},

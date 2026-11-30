@@ -23,8 +23,20 @@ func TestFinishTripHandler(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "success", trip: &domain.Trip{ID: tripID, Status: domain.StatusCompleted}, wantStatus: http.StatusOK},
-		{name: "already completed", usecaseErr: domain.ErrTripCompleted, wantStatus: http.StatusConflict, wantCode: "trip_completed"},
+		{
+			name: "success",
+			trip: &domain.Trip{
+				ID:     tripID,
+				Status: domain.StatusCompleted,
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "already completed",
+			usecaseErr: domain.ErrTripCompleted,
+			wantStatus: http.StatusConflict,
+			wantCode:   "trip_completed",
+		},
 	}
 
 	for _, tt := range tests {

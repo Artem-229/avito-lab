@@ -30,7 +30,8 @@ type Usecase struct {
 
 func New(deps *Deps) *Usecase {
 	return &Usecase{
-		logger: deps.Logger, counter: deps.Completed,
+		logger:       deps.Logger,
+		counter:      deps.Completed,
 		txManager:    deps.TxManager,
 		trips:        deps.Trips,
 		tripsHistory: deps.TripsHistory,

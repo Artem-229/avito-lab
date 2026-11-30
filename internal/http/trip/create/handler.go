@@ -39,9 +39,15 @@ func (h *Handler) CreateTrip(w http.ResponseWriter, r *http.Request, params api.
 	trip, created, err := h.usecase.CreateTrip(r.Context(), &domain.Trip{
 		UserID:   req.UserId,
 		DriverID: req.DriverId,
-		Start:    domain.Point{Latitude: req.StartPoint.Latitude, Longitude: req.StartPoint.Longitude},
-		End:      domain.Point{Latitude: req.EndPoint.Latitude, Longitude: req.EndPoint.Longitude},
-		Price:    req.Price,
+		Start: domain.Point{
+			Latitude:  req.StartPoint.Latitude,
+			Longitude: req.StartPoint.Longitude,
+		},
+		End: domain.Point{
+			Latitude:  req.EndPoint.Latitude,
+			Longitude: req.EndPoint.Longitude,
+		},
+		Price: req.Price,
 	}, params.IdempotencyKey)
 	if err != nil {
 		domainerror.WriteError(w, r, err)

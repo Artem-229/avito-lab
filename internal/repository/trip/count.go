@@ -8,8 +8,16 @@ import (
 )
 
 func (t *TripsRepository) CountActive(ctx context.Context) (int64, error) {
+	query, args, err := psql.Select("count(*)").
+		From("trips").
+		Where("status = 'active'").
+		ToSql()
+	if err != nil {
+		return 0, fmt.Errorf("build active trips count query: %w", err)
+	}
+
 	var count int64
-	if err := transaction.ExtractTx(ctx, t.pool).QueryRow(ctx, "SELECT count(*) FROM trips WHERE status = 'active'").Scan(&count); err != nil {
+	if err := transaction.ExtractTx(ctx, t.pool).QueryRow(ctx, query, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count active trips: %w", err)
 	}
 	return count, nil

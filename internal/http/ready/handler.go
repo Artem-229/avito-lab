@@ -15,7 +15,10 @@ type Handler struct {
 }
 
 func New(repositoryStatus repository, readyTimeout time.Duration) *Handler {
-	return &Handler{repositoryStatus: repositoryStatus, readyTimeout: readyTimeout}
+	return &Handler{
+		repositoryStatus: repositoryStatus,
+		readyTimeout:     readyTimeout,
+	}
 }
 
 func (h *Handler) Ready(w http.ResponseWriter, r *http.Request) {
