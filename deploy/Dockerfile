@@ -8,14 +8,14 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/trip-service ./cmd/trip-service
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/service ./cmd/service
 
 FROM scratch
 
-COPY --from=build /out/trip-service /trip-service
+COPY --from=build /out/service /service
 
 USER 65532:65532
 
 EXPOSE 8080
 
-ENTRYPOINT ["/trip-service"]
+ENTRYPOINT ["/service"]
