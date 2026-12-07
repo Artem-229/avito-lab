@@ -27,7 +27,7 @@ run:
 	go run ./cmd/service
 
 build:
-	go build -o bin/trip-service ./cmd/service
+	go build -o bin/service ./cmd/service
 
 test:
 	go test -race -coverprofile=coverage.out ./...

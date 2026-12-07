@@ -12,10 +12,10 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/service
 
 FROM scratch
 
-COPY --from=build /out/trip-service /trip-service
+COPY --from=build /out/service /service
 
 USER 65532:65532
 
 EXPOSE 8080
 
-ENTRYPOINT ["/trip-service"]
+ENTRYPOINT ["/service"]
