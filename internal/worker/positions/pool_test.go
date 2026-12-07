@@ -174,6 +174,30 @@ func TestPoolProcessesAndDrains(t *testing.T) {
 	})
 }
 
+func TestPoolContinuesAfterRequestPositionPanic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, 1, 2)
+		all := jobs(2)
+		f.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, 100, nil).Return(all, nil)
+		gomock.InOrder(
+			f.push.EXPECT().RequestPosition(gomock.Any(), all[0].DriverID, all[0].TripID).
+				DoAndReturn(func(context.Context, uuid.UUID, uuid.UUID) error {
+					panic("push panic")
+				}),
+			f.push.EXPECT().RequestPosition(gomock.Any(), all[1].DriverID, all[1].TripID).Return(nil),
+		)
+
+		f.start(t)
+		f.tick()
+
+		for _, result := range []metricResult{resultError, resultSuccess} {
+			if got := f.metric(t, "tripgo.position_requests", result); got != 1 {
+				t.Errorf("position requests with result %q = %d, want 1", result, got)
+			}
+		}
+	})
+}
+
 func assertSpanLink(t *testing.T, spans []sdktrace.ReadOnlySpan) {
 	t.Helper()
 	scans := make(map[string]bool)

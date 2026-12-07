@@ -16,6 +16,7 @@ var tripColumns = []string{
 	"price", statusColumn,
 	"started_at", "finished_at",
 	"created_at", "updated_at",
+	"last_position_at",
 }
 
 type TripsRepository struct {

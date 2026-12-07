@@ -16,6 +16,7 @@ func scanTrip(row pgx.Row) (*domain.Trip, error) {
 		&trip.Price, &trip.Status,
 		&trip.StartedAt, &trip.FinishedAt,
 		&trip.CreatedAt, &trip.UpdatedAt,
+		&trip.LastPositionAt,
 	)
 	if err != nil {
 		return nil, err

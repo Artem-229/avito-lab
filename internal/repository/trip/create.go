@@ -25,6 +25,7 @@ func (t *TripsRepository) CreateTrip(ctx context.Context, trip *domain.Trip) (*d
 			trip.Price, domain.StatusActive,
 			now, nil,
 			now, now,
+			nil,
 		).
 		Suffix("RETURNING " + strings.Join(tripColumns, ", ")).
 		ToSql()

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/mock/gomock"
@@ -16,6 +17,7 @@ import (
 
 func TestGetTripHandler(t *testing.T) {
 	tripID := uuid.New()
+	lastPositionAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	tests := []struct {
 		name       string
 		trip       *domain.Trip
@@ -25,7 +27,7 @@ func TestGetTripHandler(t *testing.T) {
 	}{
 		{
 			name:       "success",
-			trip:       &domain.Trip{ID: tripID},
+			trip:       &domain.Trip{ID: tripID, LastPositionAt: &lastPositionAt},
 			wantStatus: http.StatusOK,
 		},
 		{
@@ -54,6 +56,9 @@ func TestGetTripHandler(t *testing.T) {
 				}
 				if got.Id != tripID {
 					t.Fatalf("trip id = %v, want %v", got.Id, tripID)
+				}
+				if got.LastPositionAt == nil || !got.LastPositionAt.Equal(lastPositionAt) {
+					t.Errorf("last_position_at = %v, want %v", got.LastPositionAt, lastPositionAt)
 				}
 				return
 			}

@@ -2,7 +2,9 @@ package positions
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -221,16 +223,24 @@ func (p *Pool) process(ctx context.Context, job *task) {
 	defer p.active.Add(-1)
 	started := time.Now()
 	pushCtx, cancel := context.WithTimeout(ctx, p.cfg.PushTimeout)
-	err := p.push.RequestPosition(pushCtx, job.request.DriverID, id)
-	elapsed := time.Since(started)
-	cancel()
-	result := resultSuccess
-	if err != nil {
-		result = resultError
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "request position")
-		p.logger.WarnContext(ctx, "request position", "trip_id", id, "err", err)
-	}
-	p.metrics.requests.Add(ctx, 1, resultAttribute(result))
-	p.metrics.duration.Record(ctx, elapsed.Seconds(), resultAttribute(result))
+	defer cancel()
+	var err error
+	defer func() {
+		elapsed := time.Since(started)
+		result := resultSuccess
+		if value := recover(); value != nil {
+			err = fmt.Errorf("request position panic: %v", value)
+			p.logger.ErrorContext(ctx, "request position panic", "trip_id", id, "err", err, "stack", string(debug.Stack()))
+		} else if err != nil {
+			p.logger.WarnContext(ctx, "request position", "trip_id", id, "err", err)
+		}
+		if err != nil {
+			result = resultError
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "request position")
+		}
+		p.metrics.requests.Add(ctx, 1, resultAttribute(result))
+		p.metrics.duration.Record(ctx, elapsed.Seconds(), resultAttribute(result))
+	}()
+	err = p.push.RequestPosition(pushCtx, job.request.DriverID, id)
 }

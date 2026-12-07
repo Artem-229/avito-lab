@@ -105,7 +105,11 @@ func TestPositionTransaction(t *testing.T) {
 	pool := testPool(t)
 	repo := triprepo.NewTripsRepository(pool)
 	tx := transaction.NewTxManager(pool, time.Second)
-	id := createPositionTrip(t, ctx, pool, repo).ID
+	created := createPositionTrip(t, ctx, pool, repo)
+	if created.LastPositionAt != nil {
+		t.Fatalf("last_position_at on new trip = %v, want nil", created.LastPositionAt)
+	}
+	id := created.ID
 	missing := uuid.New()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
@@ -152,12 +156,12 @@ func TestPositionTransaction(t *testing.T) {
 		t.Fatal("insert outside coordinate range succeeded")
 	}
 
-	var freshness time.Time
-	if err := pool.QueryRow(ctx, "SELECT last_position_at FROM trips WHERE id = $1", id).Scan(&freshness); err != nil {
+	updated, err := repo.GetTrip(ctx, id)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !freshness.Equal(now) {
-		t.Errorf("freshness = %v, want %v", freshness, now)
+	if updated.LastPositionAt == nil || !updated.LastPositionAt.Equal(now) {
+		t.Errorf("last_position_at = %v, want %v", updated.LastPositionAt, now)
 	}
 	points, err := repo.ListPositions(ctx, id)
 	if err != nil {
