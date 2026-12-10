@@ -69,6 +69,7 @@ func TestCreateTrip(t *testing.T) {
 			history := NewMocktripsHistoryRepository(ctrl)
 			idempotency := NewMockidempotencyRepository(ctrl)
 			tx := NewMocktxManager(ctrl)
+
 			ctx := t.Context()
 			tx.EXPECT().Do(ctx, gomock.Any()).DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) })
 			trip := &domain.Trip{
@@ -76,6 +77,7 @@ func TestCreateTrip(t *testing.T) {
 				DriverID: uuid.New(),
 				Price:    100,
 			}
+
 			want := trip
 			var reserve *gomock.Call
 			if tt.key != nil {
@@ -98,6 +100,7 @@ func TestCreateTrip(t *testing.T) {
 					}
 				}
 			}
+
 			if !tt.keyExists {
 				insert := repo.EXPECT().CreateTrip(ctx, trip).DoAndReturn(func(_ context.Context, input *domain.Trip) (*domain.Trip, error) {
 					if input.ID == uuid.Nil {
@@ -138,6 +141,7 @@ func TestCreateTrip(t *testing.T) {
 			if tt.wantErr != nil {
 				want = nil
 			}
+
 			got, created, err := uc.CreateTrip(ctx, trip, tt.key)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tt.wantErr)

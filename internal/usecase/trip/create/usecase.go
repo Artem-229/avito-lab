@@ -14,6 +14,11 @@ import (
 	domain "github.com/Artem-229/avito-lab/internal/domain/trip"
 )
 
+type commandRepository interface {
+	AlreadyProcessed(context.Context, uuid.UUID) (bool, error)
+	Record(context.Context, uuid.UUID, uuid.UUID) error
+}
+
 type Deps struct {
 	Logger         *slog.Logger
 	Created        metric.Int64Counter
@@ -22,6 +27,7 @@ type Deps struct {
 	TripsHistory   tripsHistoryRepository
 	Idempotency    idempotencyRepository
 	IdempotencyTTL time.Duration
+	Commands       commandRepository
 }
 
 type Usecase struct {
@@ -32,6 +38,7 @@ type Usecase struct {
 	tripsHistory   tripsHistoryRepository
 	idempotency    idempotencyRepository
 	idempotencyTTL time.Duration
+	commands       commandRepository
 }
 
 func New(deps *Deps) *Usecase {
@@ -43,10 +50,20 @@ func New(deps *Deps) *Usecase {
 		tripsHistory:   deps.TripsHistory,
 		idempotency:    deps.Idempotency,
 		idempotencyTTL: deps.IdempotencyTTL,
+		commands:       deps.Commands,
 	}
 }
 
 func (t *Usecase) CreateTrip(ctx context.Context, trip *domain.Trip, idempotencyKey *uuid.UUID) (*domain.Trip, bool, error) {
+	return t.create(ctx, trip, idempotencyKey, nil)
+}
+
+func (t *Usecase) CreateFromCommand(ctx context.Context, commandID uuid.UUID, trip *domain.Trip) (bool, error) {
+	_, created, err := t.create(ctx, trip, nil, &commandID)
+	return created, err
+}
+
+func (t *Usecase) create(ctx context.Context, trip *domain.Trip, idempotencyKey, commandID *uuid.UUID) (*domain.Trip, bool, error) {
 	if err := trip.Validate(); err != nil {
 		return nil, false, err
 	}
@@ -56,6 +73,15 @@ func (t *Usecase) CreateTrip(ctx context.Context, trip *domain.Trip, idempotency
 	)
 
 	err := t.txManager.Do(ctx, func(ctx context.Context) error {
+		if commandID != nil {
+			duplicate, err := t.commands.AlreadyProcessed(ctx, *commandID)
+			if err != nil {
+				return fmt.Errorf("check processed command: %w", err)
+			}
+			if duplicate {
+				return nil
+			}
+		}
 		if idempotencyKey != nil {
 			hash := requestHash(trip)
 
@@ -91,6 +117,11 @@ func (t *Usecase) CreateTrip(ctx context.Context, trip *domain.Trip, idempotency
 
 		if err := t.tripsHistory.CreateRecord(ctx, result.ID, nil, domain.StatusActive, "new trip"); err != nil {
 			return fmt.Errorf("create trip history: %w", err)
+		}
+		if commandID != nil {
+			if err := t.commands.Record(ctx, *commandID, result.ID); err != nil {
+				return fmt.Errorf("record processed command: %w", err)
+			}
 		}
 
 		if idempotencyKey != nil {
