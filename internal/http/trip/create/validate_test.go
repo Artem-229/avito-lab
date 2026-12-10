@@ -25,37 +25,47 @@ func TestValidateTripData(t *testing.T) {
 		},
 	}
 	tests := []struct {
-		name string
-		edit func(*api.TripData)
+		name    string
+		edit    func(*api.TripData)
+		wantErr error
 	}{
-		{name: "valid"},
 		{
-			name: "missing user",
-			edit: func(v *api.TripData) { v.UserId = uuid.Nil },
+			name: "valid",
 		},
 		{
-			name: "missing driver",
-			edit: func(v *api.TripData) { v.DriverId = uuid.Nil },
+			name:    "missing user",
+			edit:    func(v *api.TripData) { v.UserId = uuid.Nil },
+			wantErr: domainerror.ErrInvalidRequest,
 		},
 		{
-			name: "negative price",
-			edit: func(v *api.TripData) { v.Price = -1 },
+			name:    "missing driver",
+			edit:    func(v *api.TripData) { v.DriverId = uuid.Nil },
+			wantErr: domainerror.ErrInvalidRequest,
 		},
 		{
-			name: "latitude below range",
-			edit: func(v *api.TripData) { v.StartPoint.Latitude = -90.1 },
+			name:    "negative price",
+			edit:    func(v *api.TripData) { v.Price = -1 },
+			wantErr: domainerror.ErrInvalidRequest,
 		},
 		{
-			name: "latitude above range",
-			edit: func(v *api.TripData) { v.EndPoint.Latitude = 90.1 },
+			name:    "latitude below range",
+			edit:    func(v *api.TripData) { v.StartPoint.Latitude = -90.1 },
+			wantErr: domainerror.ErrInvalidRequest,
 		},
 		{
-			name: "longitude below range",
-			edit: func(v *api.TripData) { v.StartPoint.Longitude = -180.1 },
+			name:    "latitude above range",
+			edit:    func(v *api.TripData) { v.EndPoint.Latitude = 90.1 },
+			wantErr: domainerror.ErrInvalidRequest,
 		},
 		{
-			name: "longitude above range",
-			edit: func(v *api.TripData) { v.EndPoint.Longitude = 180.1 },
+			name:    "longitude below range",
+			edit:    func(v *api.TripData) { v.StartPoint.Longitude = -180.1 },
+			wantErr: domainerror.ErrInvalidRequest,
+		},
+		{
+			name:    "longitude above range",
+			edit:    func(v *api.TripData) { v.EndPoint.Longitude = 180.1 },
+			wantErr: domainerror.ErrInvalidRequest,
 		},
 	}
 
@@ -65,15 +75,8 @@ func TestValidateTripData(t *testing.T) {
 			if tt.edit != nil {
 				tt.edit(&input)
 			}
-			err := validateTripData(input)
-			if tt.name == "valid" {
-				if err != nil {
-					t.Fatalf("validateTripData() error = %v", err)
-				}
-				return
-			}
-			if !errors.Is(err, domainerror.ErrInvalidRequest) {
-				t.Fatalf("validateTripData() error = %v, want ErrInvalidRequest", err)
+			if err := validateTripData(input); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("validateTripData() error = %v, want %v", err, tt.wantErr)
 			}
 		})
 	}

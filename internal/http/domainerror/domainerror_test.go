@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -15,33 +16,71 @@ import (
 
 func TestWriteError(t *testing.T) {
 	for _, tc := range []struct {
-		err    error
-		status int
-		code   string
+		name       string
+		err        error
+		wantStatus int
+		wantCode   string
+		hiddenText string
 	}{
-		{&domain.ValidationError{
-			Field:   "price",
-			Message: "must be >= 0",
-		}, 400, "invalid_request"},
-		{domain.ErrTripNotFound, 404, "trip_not_found"},
-		{domain.ErrTripCompleted, 409, "trip_completed"},
-		{domain.ErrDriverBusy, 409, "driver_busy"},
-		{domain.ErrIdempotencyConflict, 409, "idempotency_conflict"},
-		{domainerror.ErrInvalidRequest, 400, "invalid_request"},
-		{errors.New("secret database password"), 500, "internal_error"},
+		{
+			name: "validation_error",
+			err: &domain.ValidationError{
+				Field:   "price",
+				Message: "must be >= 0",
+			},
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "invalid_request",
+		},
+		{
+			name:       "trip_not_found",
+			err:        domain.ErrTripNotFound,
+			wantStatus: http.StatusNotFound,
+			wantCode:   "trip_not_found",
+		},
+		{
+			name:       "trip_completed",
+			err:        domain.ErrTripCompleted,
+			wantStatus: http.StatusConflict,
+			wantCode:   "trip_completed",
+		},
+		{
+			name:       "driver_busy",
+			err:        domain.ErrDriverBusy,
+			wantStatus: http.StatusConflict,
+			wantCode:   "driver_busy",
+		},
+		{
+			name:       "idempotency_conflict",
+			err:        domain.ErrIdempotencyConflict,
+			wantStatus: http.StatusConflict,
+			wantCode:   "idempotency_conflict",
+		},
+		{
+			name:       "invalid_request",
+			err:        domainerror.ErrInvalidRequest,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "invalid_request",
+		},
+		{
+			name:       "internal_error",
+			err:        errors.New("secret database password"),
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "internal_error",
+			hiddenText: "secret",
+		},
 	} {
-		t.Run(tc.code, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest("GET", "/api/v1/trips/test", nil)
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/trips/test", nil)
 			domainerror.WriteError(w, r, fmt.Errorf("operation failed: %w", tc.err))
 			var body api.Problem
 			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if w.Code != tc.status || int(body.Status) != tc.status || body.Code != tc.code || w.Header().Get("Content-Type") != "application/problem+json" || body.Instance == nil || *body.Instance != r.URL.Path {
+			if w.Code != tc.wantStatus || int(body.Status) != tc.wantStatus || body.Code != tc.wantCode || w.Header().Get("Content-Type") != "application/problem+json" || body.Instance == nil || *body.Instance != r.URL.Path {
 				t.Fatalf("unexpected response: %d %+v", w.Code, body)
 			}
-			if tc.status == 500 && strings.Contains(w.Body.String(), "secret") {
+			if tc.hiddenText != "" && strings.Contains(w.Body.String(), tc.hiddenText) {
 				t.Fatal("internal error leaked into response")
 			}
 		})

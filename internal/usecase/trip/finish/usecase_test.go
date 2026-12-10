@@ -15,8 +15,48 @@ import (
 
 func TestFinishTrip(t *testing.T) {
 	dbErr := errors.New("database unavailable")
-	for _, name := range []string{"success", "not found", "completed", "concurrent finish", "history failure", "transaction failure"} {
-		t.Run(name, func(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		status     domain.Status
+		getErr     error
+		updateErr  error
+		historyErr error
+		txErr      error
+		wantErr    error
+	}{
+		{
+			name:   "success",
+			status: domain.StatusActive,
+		},
+		{
+			name:    "not_found",
+			getErr:  domain.ErrTripNotFound,
+			wantErr: domain.ErrTripNotFound,
+		},
+		{
+			name:    "completed",
+			status:  domain.StatusCompleted,
+			wantErr: domain.ErrTripCompleted,
+		},
+		{
+			name:      "concurrent_finish",
+			status:    domain.StatusActive,
+			updateErr: domain.ErrTripCompleted,
+			wantErr:   domain.ErrTripCompleted,
+		},
+		{
+			name:       "history_failure",
+			status:     domain.StatusActive,
+			historyErr: dbErr,
+			wantErr:    dbErr,
+		},
+		{
+			name:    "transaction_failure",
+			txErr:   dbErr,
+			wantErr: dbErr,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			repo := NewMocktripsRepository(ctrl)
 			history := NewMocktripsHistoryRepository(ctrl)
@@ -26,52 +66,48 @@ func TestFinishTrip(t *testing.T) {
 				TripsHistory: history,
 				TxManager:    tx,
 			})
-			ctx := context.Background()
-			trip := &domain.Trip{
-				ID:     uuid.New(),
-				Status: domain.StatusActive,
-			}
-			var wantErr error
-			if name == "transaction failure" {
-				wantErr = dbErr
-				tx.EXPECT().Do(ctx, gomock.Any()).Return(dbErr)
+			ctx := t.Context()
+			tripID := uuid.New()
+			var trip *domain.Trip
+			runTx := tx.EXPECT().Do(ctx, gomock.Any())
+			if tt.txErr != nil {
+				runTx.Return(tt.txErr)
 			} else {
-				tx.EXPECT().Do(ctx, gomock.Any()).DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) })
-				switch name {
-				case "not found":
-					wantErr = domain.ErrTripNotFound
-					repo.EXPECT().GetTrip(ctx, trip.ID).Return(nil, wantErr)
-				case "completed":
-					trip.Status = domain.StatusCompleted
-					wantErr = domain.ErrTripCompleted
-					repo.EXPECT().GetTrip(ctx, trip.ID).Return(trip, nil)
-				default:
-					get := repo.EXPECT().GetTrip(ctx, trip.ID).Return(trip, nil)
-					var updateErr error
-					if name == "concurrent finish" {
-						updateErr = domain.ErrTripCompleted
-						wantErr = updateErr
+				runTx.DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) })
+				if tt.getErr == nil {
+					trip = &domain.Trip{
+						ID:     tripID,
+						Status: tt.status,
 					}
-					update := repo.EXPECT().FinishTrip(ctx, trip.ID, gomock.Any()).After(get).DoAndReturn(func(_ context.Context, _ uuid.UUID, at time.Time) (*domain.Trip, error) {
+				}
+				read := repo.EXPECT().GetTrip(ctx, tripID).Return(trip, tt.getErr)
+				if tt.status == domain.StatusActive {
+					update := repo.EXPECT().FinishTrip(ctx, tripID, gomock.Any()).After(read).DoAndReturn(func(_ context.Context, _ uuid.UUID, at time.Time) (*domain.Trip, error) {
 						if trip.Status != domain.StatusCompleted || trip.FinishedAt == nil || !trip.FinishedAt.Equal(at) || at.IsZero() {
 							t.Fatalf("repository called before domain transition: %+v, at %v", trip, at)
 						}
-						return trip, updateErr
-					})
-					if updateErr == nil {
-						if name == "history failure" {
-							wantErr = dbErr
+						if tt.updateErr != nil {
+							return nil, tt.updateErr
 						}
+						return trip, nil
+					})
+					if tt.updateErr == nil {
 						from := domain.StatusActive
-						history.EXPECT().CreateRecord(ctx, trip.ID, &from, domain.StatusCompleted, "trip finished").After(update).Return(wantErr)
+						history.EXPECT().CreateRecord(ctx, tripID, &from, domain.StatusCompleted, "trip finished").After(update).Return(tt.historyErr)
 					}
 				}
 			}
-			got, err := uc.FinishTrip(ctx, trip.ID)
-			if !errors.Is(err, wantErr) {
-				t.Fatalf("error = %v, want %v", err, wantErr)
+			got, err := uc.FinishTrip(ctx, tripID)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
 			}
-			if wantErr == nil && (got != trip || got.Status != domain.StatusCompleted) {
+			if tt.wantErr != nil {
+				if got != nil {
+					t.Errorf("FinishTrip returned %+v with error %v, want nil trip", got, err)
+				}
+				return
+			}
+			if got != trip || got.Status != domain.StatusCompleted {
 				t.Fatalf("unexpected result: %+v", got)
 			}
 		})

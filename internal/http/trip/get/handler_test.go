@@ -26,8 +26,11 @@ func TestGetTripHandler(t *testing.T) {
 		wantCode   string
 	}{
 		{
-			name:       "success",
-			trip:       &domain.Trip{ID: tripID, LastPositionAt: &lastPositionAt},
+			name: "success",
+			trip: &domain.Trip{
+				ID:             tripID,
+				LastPositionAt: &lastPositionAt,
+			},
 			wantStatus: http.StatusOK,
 		},
 		{

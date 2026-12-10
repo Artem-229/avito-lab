@@ -15,23 +15,34 @@ import (
 
 func TestSaveNotificationsFollowCommit(t *testing.T) {
 	commitError := errors.New("commit failed")
-	for _, txErr := range []error{nil, commitError} {
-		name := "success"
-		if txErr != nil {
-			name = "commit_error"
-		}
-		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
+	point := domain.Position{
+		TripID:     uuid.New(),
+		RecordedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	}
+	saved := point
+	saved.ID = 42
+	for _, tt := range []struct {
+		name          string
+		txErr         error
+		want          domain.Position
+		wantCommitted bool
+	}{
+		{
+			name:          "success",
+			want:          saved,
+			wantCommitted: true,
+		},
+		{
+			name:  "commit_error",
+			txErr: commitError,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
 			ctrl := gomock.NewController(t)
 			repo := NewMockrepository(ctrl)
 			tx := NewMocktxManager(ctrl)
 			queue := NewMockqueue(ctrl)
-			point := domain.Position{
-				TripID:     uuid.New(),
-				RecordedAt: time.Now(),
-			}
-			saved := point
-			saved.ID = 42
 			var released, savedInQueue bool
 			gomock.InOrder(
 				queue.EXPECT().BeginSave(ctx, point.TripID).Return(func(committed bool) {
@@ -45,19 +56,19 @@ func TestSaveNotificationsFollowCommit(t *testing.T) {
 					if released {
 						t.Error("queue notified before commit")
 					}
-					return txErr
+					return tt.txErr
 				}),
 				repo.EXPECT().UpdateLastPosition(ctx, point.TripID, point.RecordedAt).Return(nil),
 				repo.EXPECT().InsertPosition(ctx, point).Return(saved, nil),
 			)
 			got, err := New(repo, tx, queue, noop.Int64Counter{}).Save(ctx, point)
-			if !errors.Is(err, txErr) {
-				t.Fatalf("Save error = %v, want %v", err, txErr)
+			if !errors.Is(err, tt.txErr) {
+				t.Fatalf("Save error = %v, want %v", err, tt.txErr)
 			}
-			if txErr == nil && got != saved {
-				t.Errorf("Save = %+v, want %+v", got, saved)
+			if got != tt.want {
+				t.Errorf("Save = %+v, want %+v", got, tt.want)
 			}
-			if !released || savedInQueue != (txErr == nil) {
+			if !released || savedInQueue != tt.wantCommitted {
 				t.Errorf("queue released = %v, committed = %v", released, savedInQueue)
 			}
 		})

@@ -24,27 +24,66 @@ const (
 
 func TestRequestLifecycle(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		code        int
-		panicValue  bool
-		path, route string
-		level       slog.Level
+		name          string
+		path          string
+		handlerStatus int
+		panicDetail   string
+		wantStatus    int
+		wantRoute     string
+		wantLevel     slog.Level
+		wantCode      string
+		wantPanicLogs int
 	}{
-		{"success", 201, false, tripPath, tripRoute, slog.LevelInfo},
-		{"client error", 409, false, tripPath, tripRoute, slog.LevelInfo},
-		{"server error", 503, false, tripPath, tripRoute, slog.LevelError},
-		{"panic", 500, true, tripPath, tripRoute, slog.LevelError},
-		{"not found", 404, false, "/missing/123", "", slog.LevelInfo},
+		{
+			name:          "success",
+			path:          tripPath,
+			handlerStatus: http.StatusCreated,
+			wantStatus:    http.StatusCreated,
+			wantRoute:     tripRoute,
+			wantLevel:     slog.LevelInfo,
+		},
+		{
+			name:          "client error",
+			path:          tripPath,
+			handlerStatus: http.StatusConflict,
+			wantStatus:    http.StatusConflict,
+			wantRoute:     tripRoute,
+			wantLevel:     slog.LevelInfo,
+		},
+		{
+			name:          "server error",
+			path:          tripPath,
+			handlerStatus: http.StatusServiceUnavailable,
+			wantStatus:    http.StatusServiceUnavailable,
+			wantRoute:     tripRoute,
+			wantLevel:     slog.LevelError,
+		},
+		{
+			name:          "panic",
+			path:          tripPath,
+			panicDetail:   "private panic detail",
+			wantCode:      "internal_error",
+			wantPanicLogs: 1,
+			wantStatus:    http.StatusInternalServerError,
+			wantRoute:     tripRoute,
+			wantLevel:     slog.LevelError,
+		},
+		{
+			name:       "not found",
+			path:       "/missing/123",
+			wantStatus: http.StatusNotFound,
+			wantLevel:  slog.LevelInfo,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var output bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&output, nil))
 			router := chi.NewRouter()
 			router.Get(tripRoute, func(w http.ResponseWriter, _ *http.Request) {
-				if tc.panicValue {
-					panic("private panic detail")
+				if tc.panicDetail != "" {
+					panic(tc.panicDetail)
 				}
-				w.WriteHeader(tc.code)
+				w.WriteHeader(tc.handlerStatus)
 			})
 			chain, err := middleware.New(logger, tracenoop.NewTracerProvider().Tracer("test"), noop.NewMeterProvider().Meter("test"), func(r *http.Request) string {
 				ctx := chi.NewRouteContext()
@@ -60,17 +99,17 @@ func TestRequestLifecycle(t *testing.T) {
 			req.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 			rec := httptest.NewRecorder()
 			chain(router).ServeHTTP(rec, req)
-			if rec.Code != tc.code {
-				t.Fatalf("status=%d, want %d", rec.Code, tc.code)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status=%d, want %d", rec.Code, tc.wantStatus)
 			}
-			if tc.panicValue {
+			if tc.wantCode != "" {
 				var body struct {
 					Code string `json:"code"`
 				}
 				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 					t.Fatal(err)
 				}
-				if body.Code != "internal_error" || strings.Contains(rec.Body.String(), "private") {
+				if body.Code != tc.wantCode || strings.Contains(rec.Body.String(), "private") {
 					t.Fatalf("panic response=%s", rec.Body.String())
 				}
 			}
@@ -95,7 +134,7 @@ func TestRequestLifecycle(t *testing.T) {
 					continue
 				}
 				accessLogs++
-				if entry["status"] != float64(tc.code) || entry["route"] != tc.route || entry["level"] != tc.level.String() {
+				if entry["status"] != float64(tc.wantStatus) || entry["route"] != tc.wantRoute || entry["level"] != tc.wantLevel.String() {
 					t.Fatalf("access log=%v", entry)
 				}
 				if entry["trace_id"] != "4bf92f3577b34da6a3ce929d0e0e4736" {
@@ -105,8 +144,8 @@ func TestRequestLifecycle(t *testing.T) {
 			if accessLogs != 1 {
 				t.Fatalf("access logs=%d, want 1", accessLogs)
 			}
-			if tc.panicValue && panicLogs != 1 {
-				t.Fatalf("panic logs=%d, want 1", panicLogs)
+			if panicLogs != tc.wantPanicLogs {
+				t.Fatalf("panic logs=%d, want %d", panicLogs, tc.wantPanicLogs)
 			}
 		})
 	}

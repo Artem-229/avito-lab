@@ -13,9 +13,9 @@ import (
 	domain "github.com/Artem-229/avito-lab/internal/domain/trip"
 )
 
-func TestPositionHTTP(t *testing.T) {
+func TestCreateTripPosition(t *testing.T) {
 	id := uuid.New()
-	at := time.Now().UTC().Truncate(time.Second)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	point := domain.Position{
 		TripID:     id,
 		RecordedAt: at,
@@ -30,66 +30,81 @@ func TestPositionHTTP(t *testing.T) {
 
 	for _, tt := range []struct {
 		name       string
-		method     string
 		body       string
+		input      *domain.Position
+		saved      domain.Position
 		usecaseErr error
-		status     int
-		contains   string
+		wantStatus int
+		wantBody   string
 	}{
 		{
-			name:     "create",
-			method:   http.MethodPost,
-			body:     body,
-			status:   http.StatusCreated,
-			contains: `"id":42`,
+			name:       "create",
+			body:       body,
+			input:      &point,
+			saved:      saved,
+			wantStatus: http.StatusCreated,
+			wantBody:   `"id":42`,
 		},
 		{
-			name:     "trailing JSON",
-			method:   http.MethodPost,
-			body:     body + " {}",
-			status:   http.StatusBadRequest,
-			contains: `"code":"invalid_request"`,
+			name:       "trailing JSON",
+			body:       body + " {}",
+			wantStatus: http.StatusBadRequest,
+			wantBody:   `"code":"invalid_request"`,
 		},
 		{
 			name:       "completed",
-			method:     http.MethodPost,
 			body:       body,
+			input:      &point,
 			usecaseErr: domain.ErrTripCompleted,
-			status:     http.StatusConflict,
-			contains:   `"code":"trip_completed"`,
-		},
-		{
-			name:     "empty route",
-			method:   http.MethodGet,
-			status:   http.StatusOK,
-			contains: `{"positions":[]}`,
-		},
-		{
-			name:       "missing route",
-			method:     http.MethodGet,
-			usecaseErr: domain.ErrTripNotFound,
-			status:     http.StatusNotFound,
-			contains:   `"code":"trip_not_found"`,
+			wantStatus: http.StatusConflict,
+			wantBody:   `"code":"trip_completed"`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			u := NewMockusecase(gomock.NewController(t))
-			h := New(u)
-			r := httptest.NewRequest(tt.method, "/", strings.NewReader(tt.body))
-			w := httptest.NewRecorder()
-
-			if tt.method == http.MethodGet {
-				u.EXPECT().List(gomock.Any(), id).Return(nil, tt.usecaseErr)
-				h.ListTripPositions(w, r, id)
-			} else {
-				if tt.status != http.StatusBadRequest {
-					u.EXPECT().Save(gomock.Any(), point).Return(saved, tt.usecaseErr)
-				}
-				h.CreateTripPosition(w, r, id)
+			uc := NewMockusecase(gomock.NewController(t))
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.body))
+			rec := httptest.NewRecorder()
+			if tt.input != nil {
+				uc.EXPECT().Save(req.Context(), *tt.input).Return(tt.saved, tt.usecaseErr)
 			}
 
-			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.contains) {
-				t.Fatalf("response = %d %s, want %d with %q", w.Code, w.Body.String(), tt.status, tt.contains)
+			New(uc).CreateTripPosition(rec, req, id)
+			if rec.Code != tt.wantStatus || !strings.Contains(rec.Body.String(), tt.wantBody) {
+				t.Fatalf("response = %d %s, want %d with %q", rec.Code, rec.Body.String(), tt.wantStatus, tt.wantBody)
+			}
+		})
+	}
+}
+
+func TestListTripPositions(t *testing.T) {
+	id := uuid.New()
+	for _, tt := range []struct {
+		name       string
+		usecaseErr error
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "empty route",
+			wantStatus: http.StatusOK,
+			wantBody:   `{"positions":[]}`,
+		},
+		{
+			name:       "missing route",
+			usecaseErr: domain.ErrTripNotFound,
+			wantStatus: http.StatusNotFound,
+			wantBody:   `"code":"trip_not_found"`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			uc := NewMockusecase(gomock.NewController(t))
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			rec := httptest.NewRecorder()
+			uc.EXPECT().List(req.Context(), id).Return(nil, tt.usecaseErr)
+
+			New(uc).ListTripPositions(rec, req, id)
+			if rec.Code != tt.wantStatus || !strings.Contains(rec.Body.String(), tt.wantBody) {
+				t.Fatalf("response = %d %s, want %d with %q", rec.Code, rec.Body.String(), tt.wantStatus, tt.wantBody)
 			}
 		})
 	}

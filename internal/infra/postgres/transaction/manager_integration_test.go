@@ -23,12 +23,22 @@ func TestTransactionCommitAndRollback(t *testing.T) {
 	if url == "" {
 		t.Fatal("TEST_DATABASE_URL is required")
 	}
-	for _, rollback := range []bool{false, true} {
-		name := "commit"
-		if rollback {
-			name = "rollback"
-		}
-		t.Run(name, func(t *testing.T) {
+	forced := errors.New("failure after both inserts")
+	for _, tt := range []struct {
+		name      string
+		wantErr   error
+		wantCount int
+	}{
+		{
+			name:      "commit",
+			wantCount: 1,
+		},
+		{
+			name:    "rollback",
+			wantErr: forced,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			pool, err := pgxpool.New(ctx, url)
@@ -46,7 +56,6 @@ func TestTransactionCommitAndRollback(t *testing.T) {
 			})
 			trips := triprepo.NewTripsRepository(pool)
 			history := triphistory.NewTripsHistoryRepository(pool)
-			forced := errors.New("failure after both inserts")
 			err = transaction.NewTxManager(pool, 5*time.Second).Do(ctx, func(txCtx context.Context) error {
 				if _, err := trips.CreateTrip(txCtx, &domain.Trip{
 					ID:       id,
@@ -59,16 +68,10 @@ func TestTransactionCommitAndRollback(t *testing.T) {
 				if err := history.CreateRecord(txCtx, id, nil, domain.StatusActive, "new trip"); err != nil {
 					return err
 				}
-				if rollback {
-					return forced
-				}
-				return nil
+				return tt.wantErr
 			})
-			if rollback && !errors.Is(err, forced) {
-				t.Fatalf("error = %v, want forced failure after both inserts", err)
-			}
-			if !rollback && err != nil {
-				t.Fatal(err)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("transaction error = %v, want %v", err, tt.wantErr)
 			}
 			var tripCount, historyCount int
 			if err := pool.QueryRow(ctx, `SELECT count(*) FROM trips WHERE id=$1`, id).Scan(&tripCount); err != nil {
@@ -77,12 +80,8 @@ func TestTransactionCommitAndRollback(t *testing.T) {
 			if err := pool.QueryRow(ctx, `SELECT count(*) FROM trip_status_history WHERE trip_id=$1`, id).Scan(&historyCount); err != nil {
 				t.Fatal(err)
 			}
-			want := 1
-			if rollback {
-				want = 0
-			}
-			if tripCount != want || historyCount != want {
-				t.Fatalf("trips=%d, history=%d; want %d in both tables", tripCount, historyCount, want)
+			if tripCount != tt.wantCount || historyCount != tt.wantCount {
+				t.Fatalf("trips=%d, history=%d; want %d in both tables", tripCount, historyCount, tt.wantCount)
 			}
 		})
 	}

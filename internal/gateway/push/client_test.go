@@ -1,9 +1,7 @@
 package push
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,8 +12,32 @@ import (
 )
 
 func TestRequestPosition(t *testing.T) {
-	for _, code := range []int{http.StatusAccepted, http.StatusTemporaryRedirect, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
-		t.Run(http.StatusText(code), func(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		status  int
+		wantErr string
+	}{
+		{
+			name:   "Accepted",
+			status: http.StatusAccepted,
+		},
+		{
+			name:    "Temporary Redirect",
+			status:  http.StatusTemporaryRedirect,
+			wantErr: "push returned HTTP 307",
+		},
+		{
+			name:    "Too Many Requests",
+			status:  http.StatusTooManyRequests,
+			wantErr: "push returned HTTP 429",
+		},
+		{
+			name:    "Service Unavailable",
+			status:  http.StatusServiceUnavailable,
+			wantErr: "push returned HTTP 503",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			driver, trip := uuid.New(), uuid.New()
 			received := make(chan request, 2)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -28,7 +50,7 @@ func TestRequestPosition(t *testing.T) {
 				}
 				received <- body
 				w.Header().Set("Location", "/redirect")
-				w.WriteHeader(code)
+				w.WriteHeader(tt.status)
 			}))
 			defer server.Close()
 			client, err := New(server.URL, time.Second, noop.NewTracerProvider().Tracer("test"))
@@ -36,15 +58,13 @@ func TestRequestPosition(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer client.Close()
-			err = client.RequestPosition(context.Background(), driver, trip)
-			if code == http.StatusAccepted {
+			err = client.RequestPosition(t.Context(), driver, trip)
+			if tt.wantErr == "" {
 				if err != nil {
-					t.Fatal(err)
+					t.Fatalf("RequestPosition error = %v, want nil", err)
 				}
-			} else {
-				if want := fmt.Sprintf("push returned HTTP %d", code); err == nil || err.Error() != want {
-					t.Fatalf("error = %v, want HTTP %d", err, code)
-				}
+			} else if err == nil || err.Error() != tt.wantErr {
+				t.Fatalf("RequestPosition error = %v, want %q", err, tt.wantErr)
 			}
 			if len(received) != 1 {
 				t.Fatalf("received %d requests, want one", len(received))

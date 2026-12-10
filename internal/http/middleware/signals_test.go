@@ -20,8 +20,31 @@ import (
 )
 
 func TestHTTPSpansAndMetrics(t *testing.T) {
-	for _, status := range []int{201, 409, 500} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		handlerStatus int
+		panics        bool
+		wantStatus    int
+		wantErrorType string
+	}{
+		{
+			name:          "Created",
+			handlerStatus: http.StatusCreated,
+			wantStatus:    http.StatusCreated,
+		},
+		{
+			name:          "Conflict",
+			handlerStatus: http.StatusConflict,
+			wantStatus:    http.StatusConflict,
+		},
+		{
+			name:          "Internal Server Error",
+			panics:        true,
+			wantStatus:    http.StatusInternalServerError,
+			wantErrorType: "panic",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
 			recorder := tracetest.NewSpanRecorder()
 			traces := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
@@ -37,23 +60,23 @@ func TestHTTPSpansAndMetrics(t *testing.T) {
 				t.Fatal(err)
 			}
 			handler := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				if status == 500 {
+				if tt.panics {
 					panic("test panic")
 				}
-				w.WriteHeader(status)
+				w.WriteHeader(tt.handlerStatus)
 			}))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tripPath, nil))
 			spans := recorder.Ended()
-			if response.Code != status || len(spans) != 1 || spans[0].Name() != http.MethodGet+" "+tripRoute {
+			if response.Code != tt.wantStatus || len(spans) != 1 || spans[0].Name() != http.MethodGet+" "+tripRoute {
 				t.Fatalf("status=%d spans=%v", response.Code, spans)
 			}
 			attrs := attribute.NewSet(spans[0].Attributes()...)
-			if got, _ := attrs.Value("http.response.status_code"); got.AsInt64() != int64(status) {
+			if got, _ := attrs.Value("http.response.status_code"); got.AsInt64() != int64(tt.wantStatus) {
 				t.Fatalf("span status=%v", got)
 			}
-			if status == 500 {
-				if got, _ := attrs.Value("error.type"); spans[0].Status().Code != codes.Error || got.AsString() != "panic" {
+			if tt.wantErrorType != "" {
+				if got, _ := attrs.Value("error.type"); spans[0].Status().Code != codes.Error || got.AsString() != tt.wantErrorType {
 					t.Fatalf("panic span=%v", spans[0])
 				}
 			}
@@ -75,7 +98,7 @@ func TestHTTPSpansAndMetrics(t *testing.T) {
 						if got, _ := point.Attributes.Value("http.route"); got.AsString() != tripRoute {
 							t.Fatalf("route=%v", got)
 						}
-						if got, _ := point.Attributes.Value("http.response.status_code"); got.AsInt64() != int64(status) {
+						if got, _ := point.Attributes.Value("http.response.status_code"); got.AsInt64() != int64(tt.wantStatus) {
 							t.Fatalf("metric status=%v", got)
 						}
 					case "http.server.active_requests":

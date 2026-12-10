@@ -1,7 +1,6 @@
 package get_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -13,19 +12,35 @@ import (
 )
 
 func TestGetTrip(t *testing.T) {
-	for _, wantErr := range []error{nil, domain.ErrTripNotFound, errors.New("database unavailable")} {
-		t.Run(map[bool]string{true: "success", false: "error"}[wantErr == nil], func(t *testing.T) {
+	tripID := uuid.New()
+	for _, tt := range []struct {
+		name    string
+		want    *domain.Trip
+		wantErr error
+	}{
+		{
+			name: "success",
+			want: &domain.Trip{
+				ID: tripID,
+			},
+		},
+		{
+			name:    "not_found",
+			wantErr: domain.ErrTripNotFound,
+		},
+		{
+			name:    "repository_failure",
+			wantErr: errors.New("database unavailable"),
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			repo := NewMocktripsRepository(gomock.NewController(t))
-			ctx := context.Background()
-			trip := &domain.Trip{ID: uuid.New()}
-			var want *domain.Trip
-			if wantErr == nil {
-				want = trip
-			}
-			repo.EXPECT().GetTrip(ctx, trip.ID).Return(want, wantErr)
-			got, err := get.New(&get.Deps{Trips: repo}).GetTrip(ctx, trip.ID)
-			if !errors.Is(err, wantErr) || got != want {
-				t.Fatalf("got (%v, %v), want (%v, %v)", got, err, want, wantErr)
+			ctx := t.Context()
+			repo.EXPECT().GetTrip(ctx, tripID).Return(tt.want, tt.wantErr)
+
+			got, err := get.New(&get.Deps{Trips: repo}).GetTrip(ctx, tripID)
+			if !errors.Is(err, tt.wantErr) || got != tt.want {
+				t.Fatalf("got (%v, %v), want (%v, %v)", got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

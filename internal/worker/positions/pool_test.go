@@ -226,9 +226,16 @@ func TestWorkerWaitsForPositionSave(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		committed bool
+		wantPush  bool
 	}{
-		{name: "commit cancels push", committed: true},
-		{name: "rollback releases task"},
+		{
+			name:      "commit cancels push",
+			committed: true,
+		},
+		{
+			name:     "rollback releases task",
+			wantPush: true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -240,7 +247,7 @@ func TestWorkerWaitsForPositionSave(t *testing.T) {
 				finishSave := f.pool.BeginSave(t.Context(), trip.TripID)
 				f.tick()
 
-				if !tt.committed {
+				if tt.wantPush {
 					f.push.EXPECT().RequestPosition(gomock.Any(), trip.DriverID, trip.TripID).Return(nil)
 				}
 				finishSave(tt.committed)
@@ -296,23 +303,34 @@ func TestScanPages(t *testing.T) {
 			name:     "all pages fit",
 			capacity: 250,
 			queued:   250,
-			pages:    [][]domain.PositionRequest{trips[:100], trips[100:200], trips[200:]},
+			pages: [][]domain.PositionRequest{
+				trips[:100],
+				trips[100:200],
+				trips[200:],
+			},
 		},
 		{
 			name:     "stop on rejected task",
 			capacity: 50,
 			queued:   50,
 			dropped:  1,
-			pages:    [][]domain.PositionRequest{trips[:100]},
+			pages: [][]domain.PositionRequest{
+				trips[:100],
+			},
 		},
 		{
-			name:      "stop on eviction",
-			capacity:  2,
-			queued:    1,
-			dropped:   1,
-			pages:     [][]domain.PositionRequest{trips[:100]},
-			pending:   trips[2:4],
-			wantOrder: []domain.PositionRequest{trips[0], trips[2]},
+			name:     "stop on eviction",
+			capacity: 2,
+			queued:   1,
+			dropped:  1,
+			pages: [][]domain.PositionRequest{
+				trips[:100],
+			},
+			pending: trips[2:4],
+			wantOrder: []domain.PositionRequest{
+				trips[0],
+				trips[2],
+			},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -338,7 +356,10 @@ func TestScanPages(t *testing.T) {
 			if got := f.metric(t, "tripgo.stale_checks.rows_read", ""); got != rowsRead {
 				t.Errorf("rows_read = %d, want %d", got, rowsRead)
 			}
-			for result, want := range map[metricResult]int64{resultQueued: tt.queued, resultDropped: tt.dropped} {
+			for result, want := range map[metricResult]int64{
+				resultQueued:  tt.queued,
+				resultDropped: tt.dropped,
+			} {
 				if got := f.metric(t, "tripgo.stale_checks", result); got != want {
 					t.Errorf("%s = %d, want %d", result, got, want)
 				}
