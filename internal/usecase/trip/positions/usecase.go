@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	domain "github.com/Artem-229/avito-lab/internal/domain/trip"
+	"github.com/Artem-229/avito-lab/internal/usecase/trip/positionfeed"
 )
 
 //go:generate go tool mockgen -source=usecase.go -destination=mocks_test.go -package=positions
@@ -31,6 +32,7 @@ type Usecase struct {
 	tx    txManager
 	queue queue
 	saved metric.Int64Counter
+	feed  *positionfeed.Feed
 }
 
 func New(repo repository, tx txManager, queue queue, saved metric.Int64Counter) *Usecase {
@@ -42,10 +44,21 @@ func New(repo repository, tx txManager, queue queue, saved metric.Int64Counter) 
 	}
 }
 
+func (u *Usecase) WithFeed(feed *positionfeed.Feed) *Usecase {
+	u.feed = feed
+	return u
+}
+
 func (u *Usecase) Save(ctx context.Context, position domain.Position) (domain.Position, error) {
 	if err := position.Validate(time.Now()); err != nil {
 		return domain.Position{}, err
 	}
+
+	if u.feed != nil {
+		unlock := u.feed.Lock(position.TripID)
+		defer unlock()
+	}
+
 	finishSave := u.queue.BeginSave(ctx, position.TripID)
 	committed := false
 	defer func() {
@@ -54,11 +67,13 @@ func (u *Usecase) Save(ctx context.Context, position domain.Position) (domain.Po
 			u.saved.Add(ctx, 1)
 		}
 	}()
+
 	var saved domain.Position
 	err := u.tx.Do(ctx, func(ctx context.Context) error {
 		if err := u.repo.UpdateLastPosition(ctx, position.TripID, position.RecordedAt); err != nil {
 			return err
 		}
+
 		var err error
 		saved, err = u.repo.InsertPosition(ctx, position)
 		return err
@@ -66,7 +81,11 @@ func (u *Usecase) Save(ctx context.Context, position domain.Position) (domain.Po
 	if err != nil {
 		return domain.Position{}, err
 	}
+
 	committed = true
+	if u.feed != nil {
+		u.feed.Publish(saved)
+	}
 	return saved, nil
 }
 

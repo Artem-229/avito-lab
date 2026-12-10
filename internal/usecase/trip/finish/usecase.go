@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	domain "github.com/Artem-229/avito-lab/internal/domain/trip"
+	"github.com/Artem-229/avito-lab/internal/usecase/trip/positionfeed"
 )
 
 type Deps struct {
@@ -18,6 +19,8 @@ type Deps struct {
 	TxManager    txManager
 	Trips        tripsRepository
 	TripsHistory tripsHistoryRepository
+	Feed         *positionfeed.Feed
+	Publisher    publisher
 }
 
 type Usecase struct {
@@ -26,6 +29,8 @@ type Usecase struct {
 	txManager    txManager
 	trips        tripsRepository
 	tripsHistory tripsHistoryRepository
+	feed         *positionfeed.Feed
+	publisher    publisher
 }
 
 func New(deps *Deps) *Usecase {
@@ -35,10 +40,28 @@ func New(deps *Deps) *Usecase {
 		txManager:    deps.TxManager,
 		trips:        deps.Trips,
 		tripsHistory: deps.TripsHistory,
+		feed:         deps.Feed,
+		publisher:    deps.Publisher,
 	}
 }
 
 func (t *Usecase) FinishTrip(ctx context.Context, tripID uuid.UUID) (*domain.Trip, error) {
+	trip, err := t.finish(ctx, tripID)
+	if err != nil {
+		return nil, err
+	}
+	if t.publisher != nil {
+		t.publisher.PublishTripCompleted(ctx, trip)
+	}
+	return trip, nil
+}
+
+func (t *Usecase) finish(ctx context.Context, tripID uuid.UUID) (*domain.Trip, error) {
+	if t.feed != nil {
+		unlock := t.feed.Lock(tripID)
+		defer unlock()
+	}
+
 	var (
 		trip *domain.Trip
 		err  error
@@ -71,6 +94,11 @@ func (t *Usecase) FinishTrip(ctx context.Context, tripID uuid.UUID) (*domain.Tri
 	if txErr != nil {
 		return nil, txErr
 	}
+
+	if t.feed != nil {
+		t.feed.Finish(tripID)
+	}
+
 	if t.counter != nil {
 		t.counter.Add(ctx, 1)
 	}

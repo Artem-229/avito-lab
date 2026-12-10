@@ -43,6 +43,7 @@ func TestSaveNotificationsFollowCommit(t *testing.T) {
 			repo := NewMockrepository(ctrl)
 			tx := NewMocktxManager(ctrl)
 			queue := NewMockqueue(ctrl)
+
 			var released, savedInQueue bool
 			gomock.InOrder(
 				queue.EXPECT().BeginSave(ctx, point.TripID).Return(func(committed bool) {
@@ -61,6 +62,7 @@ func TestSaveNotificationsFollowCommit(t *testing.T) {
 				repo.EXPECT().UpdateLastPosition(ctx, point.TripID, point.RecordedAt).Return(nil),
 				repo.EXPECT().InsertPosition(ctx, point).Return(saved, nil),
 			)
+
 			got, err := New(repo, tx, queue, noop.Int64Counter{}).Save(ctx, point)
 			if !errors.Is(err, tt.txErr) {
 				t.Fatalf("Save error = %v, want %v", err, tt.txErr)

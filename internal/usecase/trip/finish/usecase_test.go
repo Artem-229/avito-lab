@@ -23,10 +23,12 @@ func TestFinishTrip(t *testing.T) {
 		historyErr error
 		txErr      error
 		wantErr    error
+		publish    bool
 	}{
 		{
-			name:   "success",
-			status: domain.StatusActive,
+			name:    "success",
+			status:  domain.StatusActive,
+			publish: true,
 		},
 		{
 			name:    "not_found",
@@ -61,19 +63,28 @@ func TestFinishTrip(t *testing.T) {
 			repo := NewMocktripsRepository(ctrl)
 			history := NewMocktripsHistoryRepository(ctrl)
 			tx := NewMocktxManager(ctrl)
+			publisher := NewMockpublisher(ctrl)
+
 			uc := finish.New(&finish.Deps{
 				Trips:        repo,
 				TripsHistory: history,
 				TxManager:    tx,
+				Publisher:    publisher,
 			})
+
 			ctx := t.Context()
 			tripID := uuid.New()
 			var trip *domain.Trip
+			var committed bool
 			runTx := tx.EXPECT().Do(ctx, gomock.Any())
 			if tt.txErr != nil {
 				runTx.Return(tt.txErr)
 			} else {
-				runTx.DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) })
+				runTx.DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error {
+					err := fn(ctx)
+					committed = err == nil
+					return err
+				})
 				if tt.getErr == nil {
 					trip = &domain.Trip{
 						ID:     tripID,
@@ -97,6 +108,15 @@ func TestFinishTrip(t *testing.T) {
 					}
 				}
 			}
+
+			if tt.publish {
+				publisher.EXPECT().PublishTripCompleted(ctx, trip).Do(func(context.Context, *domain.Trip) {
+					if !committed {
+						t.Error("event published before commit")
+					}
+				})
+			}
+
 			got, err := uc.FinishTrip(ctx, tripID)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tt.wantErr)

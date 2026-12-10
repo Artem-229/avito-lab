@@ -21,3 +21,7 @@ type tripsHistoryRepository interface {
 type txManager interface {
 	Do(ctx context.Context, fn func(ctx context.Context) error) error
 }
+
+type publisher interface {
+	PublishTripCompleted(context.Context, *domain.Trip)
+}
