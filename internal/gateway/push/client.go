@@ -1,98 +1,87 @@
 package push
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+
+	pushv1 "github.com/Artem-229/avito-lab/internal/generated/push/v1"
 )
 
-const PushPath = "api/v1/push"
-
 type Client struct {
-	http     *http.Client
-	endpoint string
+	conn     *grpc.ClientConn
+	push     pushv1.PushServiceClient
+	timeout  time.Duration
 	tracer   trace.Tracer
+	duration metric.Float64Histogram
 }
 
-func New(baseURL string, timeout time.Duration, tracer trace.Tracer) (*Client, error) {
-	endpoint, err := url.JoinPath(baseURL, PushPath)
+func New(addr string, timeout time.Duration, tracer trace.Tracer, meter metric.Meter) (*Client, error) {
+	duration, err := meter.Float64Histogram("rpc.client.duration", metric.WithUnit("s"))
 	if err != nil {
-		return nil, fmt.Errorf("build push endpoint: %w", err)
+		return nil, fmt.Errorf("create push RPC duration metric: %w", err)
+	}
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, fmt.Errorf("create push gRPC client: %w", err)
 	}
 	return &Client{
-		endpoint: endpoint,
+		conn:     conn,
+		push:     pushv1.NewPushServiceClient(conn),
+		timeout:  timeout,
 		tracer:   tracer,
-		http: &http.Client{
-			Transport:     http.DefaultTransport.(*http.Transport).Clone(),
-			Timeout:       timeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		duration: duration,
 	}, nil
 }
 
-type request struct {
-	ID          uuid.UUID         `json:"request_id"`
-	RecipientID uuid.UUID         `json:"recipient_id"`
-	Kind        string            `json:"kind"`
-	Data        map[string]string `json:"data"`
-}
-
-func (c *Client) RequestPosition(ctx context.Context, driverID, tripID uuid.UUID) (err error) {
+func (c *Client) RequestPosition(ctx context.Context, driverID, tripID uuid.UUID) error {
+	method := attribute.String("rpc.method", "SendPush")
 	ctx, span := c.tracer.Start(ctx, "push.request_position", trace.WithSpanKind(trace.SpanKindClient),
-		trace.WithAttributes(attribute.String("http.request.method", http.MethodPost)))
-	defer func() {
-		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, "push request failed")
-		}
-		span.End()
-	}()
+		trace.WithAttributes(attribute.String("rpc.system", "grpc"), method))
+	defer span.End()
 
-	body, err := json.Marshal(request{
-		ID:          uuid.New(),
-		RecipientID: driverID,
-		Kind:        "REQUEST_POSITION",
-		Data:        map[string]string{"trip_id": tripID.String()},
+	headers := propagation.MapCarrier{}
+	propagation.TraceContext{}.Inject(ctx, headers)
+	md, _ := metadata.FromOutgoingContext(ctx)
+	md = md.Copy()
+	for key, value := range headers {
+		md.Set(key, value)
+	}
+	callCtx, cancel := context.WithTimeout(metadata.NewOutgoingContext(ctx, md), c.timeout)
+	defer cancel()
+
+	started := time.Now()
+	_, err := c.push.SendPush(callCtx, &pushv1.SendPushRequest{
+		RequestId:   uuid.NewString(),
+		RecipientId: driverID.String(),
+		Kind:        pushv1.PushKind_PUSH_KIND_REQUEST_POSITION,
+		Data: map[string]string{
+			"trip_id": tripID.String(),
+		},
 	})
+	code := status.Code(err)
+	statusAttr := attribute.Int("rpc.grpc.status_code", int(code))
+	span.SetAttributes(statusAttr)
+	c.duration.Record(ctx, time.Since(started).Seconds(), metric.WithAttributes(method, statusAttr))
 	if err != nil {
-		return fmt.Errorf("encode push request: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("build push request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	propagation.TraceContext{}.Inject(ctx, propagation.HeaderCarrier(req.Header))
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("send push request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	span.SetAttributes(attribute.Int("http.response.status_code", resp.StatusCode))
-	if resp.StatusCode != http.StatusAccepted {
-		return fmt.Errorf("push returned HTTP %d", resp.StatusCode)
-	}
-	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)); err != nil {
-		return fmt.Errorf("read push response: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, code.String())
+		return fmt.Errorf("push SendPush (%s): %w", code, err)
 	}
 	return nil
 }
 
-func (c *Client) Close() {
-	c.http.CloseIdleConnections()
+func (c *Client) Close() error {
+	return c.conn.Close()
 }
