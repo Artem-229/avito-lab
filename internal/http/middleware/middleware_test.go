@@ -85,6 +85,7 @@ func TestRequestLifecycle(t *testing.T) {
 				}
 				w.WriteHeader(tc.handlerStatus)
 			})
+
 			chain, err := middleware.New(logger, tracenoop.NewTracerProvider().Tracer("test"), noop.NewMeterProvider().Meter("test"), func(r *http.Request) string {
 				ctx := chi.NewRouteContext()
 				if router.Match(ctx, r.Method, r.URL.Path) {
@@ -95,6 +96,7 @@ func TestRequestLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 			req.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 			rec := httptest.NewRecorder()
@@ -113,6 +115,7 @@ func TestRequestLifecycle(t *testing.T) {
 					t.Fatalf("panic response=%s", rec.Body.String())
 				}
 			}
+
 			decoder := json.NewDecoder(&output)
 			accessLogs, panicLogs := 0, 0
 			for {
@@ -141,6 +144,7 @@ func TestRequestLifecycle(t *testing.T) {
 					t.Fatalf("trace correlation=%v", entry)
 				}
 			}
+
 			if accessLogs != 1 {
 				t.Fatalf("access logs=%d, want 1", accessLogs)
 			}

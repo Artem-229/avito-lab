@@ -80,6 +80,7 @@ func New(cfg Config, repo repository, push requester, logger *slog.Logger, trace
 func (p *Pool) Start(ctx context.Context, ticks <-chan time.Time) func(context.Context) error {
 	scanCtx, stopScan := context.WithCancel(ctx)
 	workCtx, stopWork := context.WithCancel(context.WithoutCancel(ctx))
+
 	var workers sync.WaitGroup
 	for range p.cfg.Workers {
 		workers.Go(func() {
@@ -88,6 +89,7 @@ func (p *Pool) Start(ctx context.Context, ticks <-chan time.Time) func(context.C
 			}
 		})
 	}
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -96,6 +98,7 @@ func (p *Pool) Start(ctx context.Context, ticks <-chan time.Time) func(context.C
 		p.closeQueue()
 		workers.Wait()
 	}()
+
 	return func(ctx context.Context) error {
 		stopScan()
 		select {
@@ -115,6 +118,7 @@ func (p *Pool) BeginSave(ctx context.Context, id uuid.UUID) func(committed bool)
 	p.mu.Lock()
 	p.saves[id]++
 	p.mu.Unlock()
+
 	return func(committed bool) {
 		p.mu.Lock()
 		removed := false
@@ -132,6 +136,7 @@ func (p *Pool) BeginSave(ctx context.Context, id uuid.UUID) func(committed bool)
 			p.queueReady.Broadcast()
 		}
 		p.mu.Unlock()
+
 		if removed {
 			p.metrics.requests.Add(ctx, 1, resultAttribute(resultCancelled))
 		}
@@ -155,6 +160,7 @@ func (p *Pool) pollStaleTrips(ctx context.Context, ticks <-chan time.Time) {
 func (p *Pool) scan(ctx context.Context) {
 	ctx, span := p.tracer.Start(ctx, "positions.scan")
 	defer span.End()
+
 	p.mu.Lock()
 	p.savedDuringScan = make(map[uuid.UUID]struct{})
 	p.mu.Unlock()
@@ -179,6 +185,7 @@ func (p *Pool) scan(ctx context.Context) {
 			}
 			return
 		}
+
 		rowsRead += int64(len(trips))
 		for _, trip := range trips {
 			if ctx.Err() != nil {
@@ -196,6 +203,7 @@ func (p *Pool) scan(ctx context.Context) {
 				return
 			}
 		}
+
 		if len(trips) < p.cfg.ScanBatchSize {
 			return
 		}
@@ -219,11 +227,13 @@ func (p *Pool) process(ctx context.Context, job *task) {
 	ctx, span := p.tracer.Start(ctx, "positions.process",
 		trace.WithNewRoot(), trace.WithLinks(trace.Link{SpanContext: job.scan}))
 	defer span.End()
+
 	p.active.Add(1)
 	defer p.active.Add(-1)
 	started := time.Now()
 	pushCtx, cancel := context.WithTimeout(ctx, p.cfg.PushTimeout)
 	defer cancel()
+
 	var err error
 	defer func() {
 		elapsed := time.Since(started)
@@ -242,5 +252,6 @@ func (p *Pool) process(ctx context.Context, job *task) {
 		p.metrics.requests.Add(ctx, 1, resultAttribute(result))
 		p.metrics.duration.Record(ctx, elapsed.Seconds(), resultAttribute(result))
 	}()
+
 	err = p.push.RequestPosition(pushCtx, job.request.DriverID, id)
 }

@@ -40,6 +40,7 @@ func (p *Pool) registerMetrics(meter metric.Meter) error {
 	if err != nil {
 		return fmt.Errorf("create rows read metric: %w", err)
 	}
+
 	p.metrics.requests, err = meter.Int64Counter("tripgo.position_requests")
 	if err != nil {
 		return fmt.Errorf("create position requests metric: %w", err)
@@ -48,6 +49,7 @@ func (p *Pool) registerMetrics(meter metric.Meter) error {
 	if err != nil {
 		return fmt.Errorf("create request duration metric: %w", err)
 	}
+
 	_, err = meter.Int64ObservableGauge("tripgo.position_requests.queue.size", metric.WithInt64Callback(
 		func(_ context.Context, observer metric.Int64Observer) error {
 			p.mu.Lock()

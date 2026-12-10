@@ -55,16 +55,19 @@ func TestHTTPSpansAndMetrics(t *testing.T) {
 					t.Error(err)
 				}
 			})
+
 			chain, err := middleware.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), traces.Tracer("test"), meters.Meter("test"), func(*http.Request) string { return tripRoute })
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			handler := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if tt.panics {
 					panic("test panic")
 				}
 				w.WriteHeader(tt.handlerStatus)
 			}))
+
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tripPath, nil))
 			spans := recorder.Ended()
@@ -80,10 +83,12 @@ func TestHTTPSpansAndMetrics(t *testing.T) {
 					t.Fatalf("panic span=%v", spans[0])
 				}
 			}
+
 			var data metricdata.ResourceMetrics
 			if err := reader.Collect(ctx, &data); err != nil {
 				t.Fatal(err)
 			}
+
 			foundDuration, foundActive := false, false
 			for _, scope := range data.ScopeMetrics {
 				for _, measurement := range scope.Metrics {

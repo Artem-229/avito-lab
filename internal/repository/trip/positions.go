@@ -81,9 +81,11 @@ func (t *TripsRepository) ListPositions(ctx context.Context, tripID uuid.UUID) (
 	if err != nil {
 		return nil, fmt.Errorf("query positions: %w", err)
 	}
+
 	positions := make([]domain.Position, 0)
 	found := false
 	defer rows.Close()
+
 	for rows.Next() {
 		found = true
 		var id *int64
@@ -104,6 +106,7 @@ func (t *TripsRepository) ListPositions(ctx context.Context, tripID uuid.UUID) (
 			})
 		}
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read positions: %w", err)
 	}

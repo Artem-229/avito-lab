@@ -17,6 +17,7 @@ func Tracing(tracer trace.Tracer, route func(*http.Request) string) func(http.Ha
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			parent := propagation.TraceContext{}.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 			ctx, span := tracer.Start(parent, r.Method+" "+route(r), trace.WithSpanKind(trace.SpanKindServer))
+
 			writer := chimiddleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			completed := false
 			defer func() {
@@ -32,6 +33,7 @@ func Tracing(tracer trace.Tracer, route func(*http.Request) string) func(http.Ha
 					span.SetAttributes(attribute.String("error.type", strconv.Itoa(status)))
 				}
 			}()
+
 			*r = *r.WithContext(ctx)
 			next.ServeHTTP(writer, r)
 			completed = true

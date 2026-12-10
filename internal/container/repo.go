@@ -11,6 +11,7 @@ import (
 	"github.com/Artem-229/avito-lab/internal/infra/postgres/transaction"
 	"github.com/Artem-229/avito-lab/internal/infra/telemetry"
 	"github.com/Artem-229/avito-lab/internal/repository/idempotency"
+	"github.com/Artem-229/avito-lab/internal/repository/processedcommand"
 	"github.com/Artem-229/avito-lab/internal/repository/trip"
 	"github.com/Artem-229/avito-lab/internal/repository/triphistory"
 )
@@ -22,6 +23,7 @@ type Repositories struct {
 	Trips        *trip.TripsRepository
 	TripsHistory *triphistory.TripsHistoryRepository
 	Idempotency  *idempotency.IdempotencyRepository
+	Commands     *processedcommand.Repository
 }
 
 func NewRepo(ctx context.Context, cfg *config.Configuration, providers *telemetry.Providers) (*Repositories, error) {
@@ -59,6 +61,7 @@ func NewRepo(ctx context.Context, cfg *config.Configuration, providers *telemetr
 		Trips:        trip.NewTripsRepository(pool),
 		TripsHistory: triphistory.NewTripsHistoryRepository(pool),
 		Idempotency:  idempotency.NewIdempotencyRepository(pool),
+		Commands:     processedcommand.New(pool),
 	}, nil
 }
 

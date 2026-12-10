@@ -18,6 +18,7 @@ func (t *Trip) Validate() error {
 	if t.DriverID == uuid.Nil {
 		return &ValidationError{"driver_id", "is required"}
 	}
+
 	switch t.Status {
 	case "":
 	case StatusActive:
@@ -31,9 +32,11 @@ func (t *Trip) Validate() error {
 	default:
 		return &ValidationError{"status", "must be active or completed"}
 	}
+
 	if t.Price < 0 {
 		return &ValidationError{"price", "must be >= 0"}
 	}
+
 	for _, point := range []struct {
 		name  string
 		value Point

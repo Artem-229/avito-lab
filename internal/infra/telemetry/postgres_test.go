@@ -25,14 +25,17 @@ func TestDatabaseSignals(t *testing.T) {
 			t.Error(err)
 		}
 	})
+
 	tracer, err := NewDBTracer(traces, meters)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	parentCtx, parent := traces.Tracer("test").Start(ctx, "HTTP")
 	queryCtx := tracer.TraceQueryStart(parentCtx, nil, pgx.TraceQueryStartData{SQL: "SELECT id FROM trips WHERE id = $1"})
 	tracer.TraceQueryEnd(queryCtx, nil, pgx.TraceQueryEndData{Err: errors.New("database failure")})
 	parent.End()
+
 	spans := recorder.Ended()
 	if len(spans) != 2 || spans[0].Status().Code != codes.Error || spans[0].Parent().SpanID() != parent.SpanContext().SpanID() {
 		t.Fatalf("spans=%v", spans)
@@ -44,6 +47,7 @@ func TestDatabaseSignals(t *testing.T) {
 			t.Fatalf("span attribute %s=%v, want %s", key, got, want)
 		}
 	}
+
 	var data metricdata.ResourceMetrics
 	if err := reader.Collect(ctx, &data); err != nil {
 		t.Fatal(err)

@@ -10,12 +10,25 @@ import (
 )
 
 type Configuration struct {
-	HTTP        HTTP
-	Log         Log
-	Postgres    Postgres
-	Idempotency Idempotency
-	Positions   Positions
-	Push        Push
+	HTTP                 HTTP
+	Log                  Log
+	Postgres             Postgres
+	Idempotency          Idempotency
+	Positions            Positions
+	Push                 Push
+	GRPCAddr             string `env:"GRPC_ADDR" envDefault:":9091"`
+	PositionStreamBuffer int    `env:"POSITION_STREAM_BUFFER" envDefault:"16" validate:"gte=1"`
+	Kafka                Kafka
+}
+
+type Kafka struct {
+	Brokers        []string      `env:"BROKER_BROKERS,required,notEmpty" envSeparator:"," validate:"min=1,dive,hostname_port"`
+	EventsTopic    string        `env:"TRIP_EVENTS_TOPIC" envDefault:"trip.events.v1" validate:"required"`
+	CommandsTopic  string        `env:"TRIP_COMMANDS_TOPIC" envDefault:"trip.commands.v1" validate:"required"`
+	DLQTopic       string        `env:"TRIP_COMMANDS_DLQ_TOPIC" envDefault:"trip.commands.v1.dlq" validate:"required"`
+	Group          string        `env:"CONSUMER_GROUP" envDefault:"trip-service" validate:"required"`
+	Workers        int           `env:"CONSUMER_WORKERS" envDefault:"4" validate:"gte=1"`
+	RequestTimeout time.Duration `env:"BROKER_REQUEST_TIMEOUT" envDefault:"2s" validate:"gt=0s"`
 }
 
 type Positions struct {
@@ -27,7 +40,7 @@ type Positions struct {
 }
 
 type Push struct {
-	HTTPURL        string        `env:"PUSH_HTTP_URL,required,notEmpty" validate:"http_url"`
+	GRPCAddr       string        `env:"PUSH_GRPC_ADDR,required,notEmpty" validate:"hostname_port"`
 	RequestTimeout time.Duration `env:"PUSH_REQUEST_TIMEOUT" envDefault:"1s" validate:"gt=0s"`
 }
 
@@ -70,6 +83,9 @@ func ReadConfig() (*Configuration, error) {
 
 	if _, _, err := net.SplitHostPort(cfg.HTTP.Addr); err != nil {
 		return nil, fmt.Errorf("HTTP_ADDR %q: %w", cfg.HTTP.Addr, err)
+	}
+	if _, _, err := net.SplitHostPort(cfg.GRPCAddr); err != nil {
+		return nil, fmt.Errorf("GRPC_ADDR %q: %w", cfg.GRPCAddr, err)
 	}
 
 	return &cfg, nil

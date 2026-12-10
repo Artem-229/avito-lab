@@ -155,7 +155,8 @@ middleware `oapi-codegen/nethttp-middleware` проверяет обязател
 
 `make lint` запускает полный набор линтеров курса. `make generate` обновляет OpenAPI и моки.
 `make test` запускает unit-тесты с `-race` и печатает покрытие; повторная проверка: `go test -race -count=2 ./...`.
-Для интеграционных тестов задайте `TEST_DATABASE_URL` и выполните `make test-integration` дважды.
+Для интеграционных тестов задайте `TEST_DATABASE_URL` и `TEST_BROKER_BROKERS` и выполните `make test-integration` дважды.
+Используйте тестовое окружение. Kafka-тест создаёт и удаляет два временных топика.
 
 Зависимости создаются в `internal/container`. `main` читает конфигурацию и запускает приложение.
 Интерфейсы зависимостей объявлены в `contract.go` потребителя: usecase и HTTP-ручки не знают конкретного хранилища.
@@ -188,7 +189,7 @@ Gauge активных поездок читает актуальное числ
 | `POSITION_SCAN_BATCH_SIZE` | `100` | Максимум строк на запрос сканера |
 | `POSITION_QUEUE_SIZE` | `100` | Вместимость очереди |
 | `POSITION_WORKERS` | `4` | Число воркеров |
-| `PUSH_HTTP_URL` | из `.env` | Базовый HTTP-адрес Push Service |
+| `PUSH_GRPC_ADDR` | из `.env` | gRPC-адрес Push Service |
 | `PUSH_REQUEST_TIMEOUT` | `1s` | Таймаут одной попытки |
 | `SHUTDOWN_TIMEOUT` | из `.env` | Общий бюджет остановки |
 
@@ -225,3 +226,71 @@ LIMIT 100;
 ```
 
 В описание PR также приложите скриншот метрик пула под нагрузкой.
+
+
+## Лабораторная 4 — gRPC и Kafka
+
+`tripgoctl environment start` и `tripgoctl connect` поднимают сервисы курса и
+заполняют `.env`. Для генерации требуется `protoc` в PATH (использовался 33.0).
+`make generate` обновляет OpenAPI, protobuf и моки. После `make migrate`
+запустите `make run`.
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `GRPC_ADDR` | `:9091` | Адрес сервера gRPC |
+| `BROKER_BROKERS` | из `.env` | Адреса брокеров через запятую |
+| `BROKER_REQUEST_TIMEOUT` | `2s` | Таймаут исходящих операций с Kafka |
+| `TRIP_EVENTS_TOPIC` | `trip.events.v1` | События завершения |
+| `TRIP_COMMANDS_TOPIC` | `trip.commands.v1` | Входящие команды |
+| `TRIP_COMMANDS_DLQ_TOPIC` | `trip.commands.v1.dlq` | Необработанные команды |
+| `CONSUMER_GROUP` | `trip-service` | Группа потребителя |
+| `CONSUMER_WORKERS` | `4` | Верхняя граница параллельной обработки |
+| `POSITION_STREAM_BUFFER` | `16` | Буфер координат на подписчика |
+| `TEST_BROKER_BROKERS` | задаётся для тестов | Брокеры для интеграционного прогона |
+
+`tripgo.trip.v1.TripService` предоставляет `CreateTrip`, `GetTrip`, `FinishTrip`,
+`AddPosition`, `ListPositions` и `WatchTripPositions`. Для просмотра методов
+работают reflection и `grpcurl -plaintext localhost:9091 list`. Health доступен
+через `grpc.health.v1.Health/Check`.
+
+| Ошибка | Код gRPC |
+|---|---|
+| Некорректный запрос или доменная валидация | `INVALID_ARGUMENT` |
+| Поездка отсутствует | `NOT_FOUND` |
+| Поездка завершена | `FAILED_PRECONDITION` |
+| Водитель занят | `ALREADY_EXISTS` |
+| Внутренняя ошибка | `INTERNAL` |
+
+`WatchTripPositions` отдаёт новые сохранённые координаты текущей поездки.
+Подписки локальны для процесса. Переполнение буфера завершает стрим с
+`RESOURCE_EXHAUSTED`. Сохранение позиции и завершение поездки упорядочены
+внутри процесса. Подписки закрываются перед остановкой gRPC-сервера.
+
+Пул воркеров вызывает `PushService/SendPush` с одного соединения. Его интерфейс
+запроса координат сохранён. Лог воркера содержит код gRPC при неудаче, а
+`rpc.client.duration` размечает вызовы по коду. Push-гейтвей теперь использует gRPC.
+
+| Топик | Ключ | Заголовки |
+|---|---|---|
+| `trip.events.v1` | `trip_id` | `event_type=trip.completed`, `event_id`, `content-type=application/json` |
+| `trip.commands.v1` | `driver_id` | `content-type=application/json` |
+| `trip.commands.v1.dlq` | Исходный ключ | Исходные заголовки и `dlq.reason`, `dlq.error`, `dlq.original_topic`, `dlq.original_partition`, `dlq.original_offset`, `dlq.occurred_at` |
+
+В publish и consume переносятся W3C-заголовки трассировки. JSON событий и команд
+использует даты RFC 3339 и цену в целых рублях. Отправьте валидную команду через
+Redpanda Console, повторите её с тем же `command_id`, затем отправьте битый JSON
+и валидную команду после него. В БД должна появиться одна поездка на валидный
+`command_id`, в DLQ — битый JSON, лаг группы должен вернуться к нулю.
+
+Consumer обрабатывает сообщения по порядку внутри партиции. Две транзакции с
+одинаковым `command_id` сериализуются advisory lock. Поездка, история и запись
+inbox коммитятся вместе. Успех, дубль и подтверждённая запись в DLQ позволяют
+закоммитить оффсет. Когда сам DLQ недоступен, consumer освобождает партицию
+без коммита, и брокер может доставить команду снова после восстановления.
+Это сохраняет сообщение, а повторная доставка может повторить DLQ-запись,
+если она уже записана, но её подтверждение или коммит оффсета потерялись.
+
+Событие публикуется после коммита завершения поездки. Оно может потеряться
+при сбое между коммитом БД и отправкой или при недоступном брокере. Ошибка
+отправки фиксируется логом и `tripgo.events.published{result="error"}`;
+успешный ответ о завершении поездки сохраняется.

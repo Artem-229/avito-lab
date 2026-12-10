@@ -19,6 +19,7 @@ func Metrics(meter metric.Meter, route func(*http.Request) string) (func(http.Ha
 	if err != nil {
 		return nil, fmt.Errorf("create active HTTP requests: %w", err)
 	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			writer := chimiddleware.NewWrapResponseWriter(w, r.ProtoMajor)
@@ -31,6 +32,7 @@ func Metrics(meter metric.Meter, route func(*http.Request) string) (func(http.Ha
 				attrs = append(attrs, attribute.Int("http.response.status_code", responseStatus(writer, completed)))
 				duration.Record(r.Context(), time.Since(start).Seconds(), metric.WithAttributes(attrs...))
 			}()
+
 			next.ServeHTTP(writer, r)
 			completed = true
 		})

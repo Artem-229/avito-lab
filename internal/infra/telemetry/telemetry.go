@@ -24,13 +24,14 @@ type Providers struct {
 func New(ctx context.Context) (*Providers, error) {
 	res, err := resource.New(ctx, resource.WithAttributes(
 		attribute.String("service.name", "trip-service"),
-		attribute.String("service.version", "homework-03"),
+		attribute.String("service.version", "homework-04"),
 		attribute.String("service.namespace", "tripgo"),
 		attribute.String("deployment.environment", "local"),
 	), resource.WithFromEnv())
 	if err != nil {
 		return nil, fmt.Errorf("telemetry resource: %w", err)
 	}
+
 	var traceExporter sdktrace.SpanExporter
 	var metricExporter sdkmetric.Exporter
 	switch protocol := os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"); protocol {
@@ -44,6 +45,7 @@ func New(ctx context.Context) (*Providers, error) {
 	if err != nil {
 		return nil, fmt.Errorf("trace exporter: %w", err)
 	}
+
 	if os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL") == "grpc" {
 		metricExporter, err = otlpmetricgrpc.New(ctx)
 	} else {
@@ -52,6 +54,7 @@ func New(ctx context.Context) (*Providers, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("metric exporter: %w", err), traceExporter.Shutdown(ctx))
 	}
+
 	return &Providers{
 		Tracer: sdktrace.NewTracerProvider(sdktrace.WithResource(res), sdktrace.WithBatcher(traceExporter)),
 		Meter:  sdkmetric.NewMeterProvider(sdkmetric.WithResource(res), sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter))),

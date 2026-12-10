@@ -21,11 +21,13 @@ func TestReserveAndGet(t *testing.T) {
 	if os.Getenv("TEST_DATABASE_URL") == "" {
 		t.Fatal("TEST_DATABASE_URL is required")
 	}
+
 	pool, err := pgxpool.New(ctx, os.Getenv("TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+
 	key, id := uuid.New(), uuid.New()
 	t.Cleanup(func() {
 		if _, err := pool.Exec(context.Background(), `DELETE FROM idempotency_keys WHERE key=$1`, key); err != nil {
@@ -35,6 +37,7 @@ func TestReserveAndGet(t *testing.T) {
 			t.Error(err)
 		}
 	})
+
 	if _, err := triprepo.NewTripsRepository(pool).CreateTrip(ctx, &domain.Trip{
 		ID:       id,
 		UserID:   uuid.New(),
@@ -43,6 +46,7 @@ func TestReserveAndGet(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	repo := idempotency.NewIdempotencyRepository(pool)
 	first, err := repo.Reserve(ctx, key, "hash", time.Hour)
 	if err != nil || !first {
@@ -52,6 +56,7 @@ func TestReserveAndGet(t *testing.T) {
 	if err != nil || second {
 		t.Fatalf("second reserve = %v, %v", second, err)
 	}
+
 	if err := repo.SetTrip(ctx, key, id); err != nil {
 		t.Fatal(err)
 	}

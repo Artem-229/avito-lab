@@ -16,6 +16,6 @@ COPY --from=build /out/service /service
 
 USER 65532:65532
 
-EXPOSE 8080
+EXPOSE 8080 9091
 
 ENTRYPOINT ["/service"]
